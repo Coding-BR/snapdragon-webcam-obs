@@ -14,7 +14,9 @@ param(
     [ValidateRange(1, 60)]
     [int]$Fps = 30,
     [ValidateRange(0, 20)]
-    [int]$MaxRestarts = 3
+    [int]$MaxRestarts = 3,
+    [ValidateRange(0, 3600)]
+    [int]$RunDurationSeconds = 0
 )
 
 Set-StrictMode -Version Latest
@@ -30,6 +32,23 @@ if (-not $FfmpegPath) {
 if (-not $FfmpegPath -or -not (Test-Path -LiteralPath $FfmpegPath -PathType Leaf)) {
     throw 'FFmpeg was not found. Install FFmpeg or pass -FfmpegPath.'
 }
+
+$encoderOutput = (& $FfmpegPath -hide_banner -encoders 2>&1 | Out-String)
+if ($encoderOutput -match '(?m)\blibopenh264\b') {
+    $videoEncoder = 'libopenh264'
+    $videoEncoderOptions = @()
+} elseif ($encoderOutput -match '(?m)\blibx264\b') {
+    $videoEncoder = 'libx264'
+    $videoEncoderOptions = @('-preset', 'ultrafast', '-tune', 'zerolatency')
+} else {
+    throw 'FFmpeg needs libopenh264 or libx264 for H.264 encoding.'
+}
+
+$protocolOutput = (& $FfmpegPath -hide_banner -protocols 2>&1 | Out-String)
+if ($protocolOutput -notmatch '(?m)^\s*srt\s*$') {
+    throw 'This FFmpeg build does not include the SRT protocol.'
+}
+Write-Host "Using H.264 encoder: $videoEncoder"
 
 function Test-LocalIPv4([string]$Address) {
     $parsed = $null
@@ -83,9 +102,14 @@ $arguments = @(
     '-re', '-f', 'lavfi', '-i', "testsrc2=size=${Width}x${Height}:rate=${Fps}",
     '-re', '-f', 'lavfi', '-i', 'sine=frequency=997:sample_rate=48000',
     '-vf', $filter,
-    '-c:v', 'libopenh264',
+    '-c:v', $videoEncoder
+)
+$arguments += $videoEncoderOptions
+$arguments += @(
+    '-b:v', '1800k',
+    '-maxrate:v', '1800k',
+    '-bufsize:v', '3600k',
     '-profile:v', 'main',
-    '-rc_mode', 'off',
     '-g', "$Fps",
     '-bf', '0',
     '-pix_fmt', 'yuv420p',
@@ -97,6 +121,9 @@ $arguments = @(
     '-f', 'mpegts',
     $endpoint
 )
+if ($RunDurationSeconds -gt 0) {
+    $arguments = $arguments[0..($arguments.Count - 2)] + @('-t', "$RunDurationSeconds") + $arguments[-1]
+}
 
 for ($attempt = 0; ; $attempt++) {
     & $FfmpegPath @arguments

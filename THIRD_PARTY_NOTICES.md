@@ -6,8 +6,20 @@ The project uses AndroidX Media3 ExoPlayer and UI (`androidx.media3:media3-exopl
 
 ## srtdroid
 
-The project uses `io.github.thibaultbee.srtdroid:srtdroid-core:1.9.5` (Apache-2.0), which wraps the SRT library for Android. License: https://www.apache.org/licenses/LICENSE-2.0
+The project uses `io.github.thibaultbee.srtdroid:srtdroid-core:1.10.1` (Apache-2.0), which wraps the SRT library for Android. License: https://www.apache.org/licenses/LICENSE-2.0
+
+## StreamPack
+
+The project uses `io.github.thibaultbee.streampack:streampack-core:3.2.1` and `io.github.thibaultbee.streampack:streampack-srt:3.2.1` (Apache-2.0) for the provisional Android video encoder and SRT output. License: https://www.apache.org/licenses/LICENSE-2.0
+
+## Kotlin coroutines
+
+The project uses `org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0` (Apache-2.0). License: https://www.apache.org/licenses/LICENSE-2.0
 
 ## AndroidSrtPlayer SRT DataSource
 
 `app/src/main/java/com/codingbr/snapdragonweblab/transport/SrtDataSource.kt` adapts the SRT DataSource pattern from ThibaultBee's AndroidSrtPlayer, licensed Apache-2.0. The source retains attribution and the license notice. The implementation is isolated as a provisional input backend and is not yet validated for production use.
+
+## Local test tools (not redistributed)
+
+FFmpeg and OBS Studio are used as external programs for local development and validation; neither binary is included in the repository or APK. The current PC test installation uses the Gyan FFmpeg 9.1 full build (GPL-3.0 build with `libx264`) and OBS Studio 33.0.1. The synthetic source script requires FFmpeg with SRT, `drawtext`, and either `libopenh264` or `libx264`. If either program is later bundled or redistributed, review its license and required notices as a separate release task.
