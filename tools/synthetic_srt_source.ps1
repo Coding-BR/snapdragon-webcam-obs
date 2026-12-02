@@ -84,15 +84,15 @@ if ($Mode -eq 'listener') {
         throw 'BindAddress must be a loopback or RFC1918 IPv4 address.'
     }
     $latencyMicroseconds = $LatencyMilliseconds * 1000
-    $endpoint = "srt://${BindAddress}:${Port}?mode=listener&latency=${latencyMicroseconds}&payload_size=1316"
+    $endpoint = "srt://${BindAddress}:${Port}?mode=listener&latency=${latencyMicroseconds}&payload_size=1316&transtype=live&messageapi=1"
     Write-Host "Synthetic SRT listener: $endpoint"
-    Write-Host "Enter this on the phone (latency in ms): srt://${BindAddress}:${Port}?mode=caller&latency=${LatencyMilliseconds}&payload_size=1316"
+    Write-Host "Enter this on the phone (SRT URL latency in microseconds): srt://${BindAddress}:${Port}?mode=caller&latency=${latencyMicroseconds}&payload_size=1316&transtype=live&messageapi=1"
 } else {
     if (-not (Test-LocalIPv4 $DestinationAddress)) {
         throw 'For caller mode, DestinationAddress must be the phone RFC1918 IPv4 address.'
     }
     $latencyMicroseconds = $LatencyMilliseconds * 1000
-    $endpoint = "srt://${DestinationAddress}:${Port}?mode=caller&latency=${latencyMicroseconds}&payload_size=1316"
+    $endpoint = "srt://${DestinationAddress}:${Port}?mode=caller&latency=${latencyMicroseconds}&payload_size=1316&transtype=live&messageapi=1"
     Write-Host "Synthetic SRT caller: $endpoint"
     Write-Host 'Set the phone receiver to listener mode on the destination address and port.'
 }

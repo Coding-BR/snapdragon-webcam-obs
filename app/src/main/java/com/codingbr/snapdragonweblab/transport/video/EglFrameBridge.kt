@@ -23,6 +23,7 @@ import kotlin.coroutines.resumeWithException
 /** Bridges MediaCodec's decoder surface to the preview and StreamPack's encoder surface. */
 class EglFrameBridge(
     private val onError: (Throwable) -> Unit,
+    private val onFrameRendered: (Long, Long, Int, Int) -> Unit = { _, _, _, _ -> },
 ) : SurfaceTexture.OnFrameAvailableListener {
     private val renderThread = HandlerThread("snapdragon-frame-bridge").apply { start() }
     private val handler = Handler(renderThread.looper)
@@ -114,6 +115,7 @@ class EglFrameBridge(
             renderedFrameCount++
             if (renderedFrameCount == 1L || renderedFrameCount % 60L == 0L) {
                 Log.i(TAG, "decoded_frames=$renderedFrameCount timestamp_ns=$timestampNs size=${frameWidth}x$frameHeight")
+                onFrameRendered(renderedFrameCount, timestampNs, frameWidth, frameHeight)
             }
             drawTarget(encoderTarget, timestampNs)
             drawTarget(previewTarget, timestampNs)

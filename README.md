@@ -6,7 +6,7 @@ Projeto para usar a EMEET S600L ligada por USB ao PC, enviar o vídeo ao REDMAGI
 
 O plano oficial com 87 tarefas marcáveis está em [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md); a arquitetura está em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). **7/87 tarefas** têm evidência suficiente para serem marcadas como concluídas.
 
-O APK debug 0.5.0 compila e está instalado no NX809J. O código liga a recepção SRT, o decoder Media3, um compositor EGL de identidade e uma fonte Surface do StreamPack para retorno SRT de vídeo. A atividade iniciou e o app abriu o socket de recepção; a tela bloqueada impediu inspeção visual. As sondas TCP/UDP chegaram ao telefone, mas duas tentativas de handshake SRT falharam, inclusive após corrigir a unidade da latência do FFmpeg. Ainda não há quadro confirmado atravessando PC → telefone → OBS. Áudio, reconexão, métricas e processamento além do shader de identidade também não foram validados. A EMEET S600L ainda não está disponível; use a fonte sintética até a validação física. Os números do protótipo Camera2 permanecem apenas como evidência histórica.
+O APK debug 0.7.0 compila e está instalado no NX809J/API 36. Em 02/12/2026, o emissor FFmpeg sintético concluiu handshake SRT com o telefone e o app recebeu pacotes MPEG-TS de 1316 bytes; a interface indicou “Recebendo vídeo do PC”. A prévia permaneceu preta, então a decodificação e o render EGL ainda precisam ser confirmados por telemetria local. O retorno codificado ao OBS, áudio, reconexão e medições de latência também não foram validados. A EMEET S600L ainda não está disponível; use a fonte sintética até a validação física. O progresso oficial permanece **7/87 tarefas**; veja [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md).
 
 O status detalhado é **7/87 tarefas concluídas**. Siga a ordem e marque cada critério somente com evidência no [plano oficial](docs/PROJECT_PLAN.md); consulte os [resultados de teste](docs/TEST_RESULTS.md).
 
@@ -21,7 +21,7 @@ O plano inclui modo sem IA, filtros GPU, perfis, efeitos faciais, proteção con
 
 ## Histórico do protótipo antigo
 
-O protótipo Camera2 foi removido em `AND-01`. O APK não pede a permissão `CAMERA`; contém uma tela de conexão e um receptor SRT experimental. Ainda não há prova de recepção, processamento ou retorno de vídeo pelo fluxo de rede.
+O protótipo Camera2 foi removido em `AND-01`. O APK não pede a permissão `CAMERA`; contém uma tela de conexão e um receptor SRT experimental. A chegada de pacotes pela rede já foi provada; ainda faltam confirmação de quadros decodificados/renderizados e retorno de vídeo ao OBS.
 
 ## Construção
 
@@ -32,6 +32,8 @@ O app pode ser compilado com JDK 17+ e Android SDK 37. O build usa Gradle 9.4.1,
 ```
 
 O build atual valida a compilação, as dependências e o manifesto sem câmera; não comprova ainda o caminho de rede nem a saída no OBS. As instruções de instalação e configuração do produto serão finalizadas em `REL-04`.
+
+No APK debug, os eventos de conexão SRT, estado do Media3, resolução e quadros EGL ficam somente no armazenamento privado do telefone. Leia-os pelo ADB com `adb shell run-as com.codingbr.snapdragonweblab cat files/srt_diagnostics.log`; não há envio automático desses dados.
 
 ## Agente local do Windows
 
@@ -53,14 +55,14 @@ O FFmpeg precisa incluir SRT e `libx264` ou `h264_mf`. O modo `doctor` confere e
 
 Para gerar vídeo de teste sem conectar a webcam, execute `tools/synthetic_srt_source.ps1`. Ele cria um padrão de movimento com contador de quadros e áudio de tom, codifica H.264/AAC e abre um listener SRT local. O FFmpeg precisa ter SRT, `drawtext` e o encoder H.264 `libopenh264` ou `libx264`; o script escolhe o encoder disponível e usa parâmetros de baixa latência para `libx264`.
 
-O modo padrão abre um listener no PC; no telefone use `srt://IPV4_PRIVADO_DO_PC:9998?mode=caller&latency=120&payload_size=1316`:
+O modo padrão abre um listener no PC; no telefone use `srt://IPV4_PRIVADO_DO_PC:9998?mode=caller&latency=120000&payload_size=1316&transtype=live&messageapi=1`. O parâmetro SRT `latency` da URL é em microssegundos (120 ms = 120000):
 
 ```powershell
 # substitua pelo IPv4 privado da interface do PC que alcança o telefone
 .\tools\synthetic_srt_source.ps1 -BindAddress 'IPV4_PRIVADO_DO_PC'
 ```
 
-Para testar o telefone como listener, coloque no app `srt://IPV4_DO_TELEFONE:9998?mode=listener&latency=120&payload_size=1316` e inicie o PC como caller:
+Para testar o telefone como listener, coloque no app `srt://IPV4_DO_TELEFONE:9998?mode=listener&latency=120000&payload_size=1316&transtype=live&messageapi=1` e inicie o PC como caller:
 
 ```powershell
 .\tools\synthetic_srt_source.ps1 -Mode caller -DestinationAddress 'IPV4_DO_TELEFONE'

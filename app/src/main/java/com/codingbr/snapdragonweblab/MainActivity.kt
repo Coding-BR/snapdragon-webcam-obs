@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.text.InputType
 import android.view.Gravity
 import android.view.Surface
@@ -19,7 +20,6 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.util.Log
 import android.util.Size
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -30,6 +30,10 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.codingbr.snapdragonweblab.transport.video.EglFrameBridge
 import com.codingbr.snapdragonweblab.transport.video.StreamPackSurfaceSource
 import com.codingbr.snapdragonweblab.transport.SrtDataSource
+import io.github.thibaultbee.srtdroid.core.enums.SockOpt
+import io.github.thibaultbee.srtdroid.core.enums.Transtype
+import io.github.thibaultbee.srtdroid.core.models.MsgCtrl
+import io.github.thibaultbee.srtdroid.core.models.SrtSocket
 import io.github.thibaultbee.streampack.core.streamers.single.VideoOnlySingleStreamer
 import io.github.thibaultbee.streampack.core.streamers.single.VideoConfig
 import io.github.thibaultbee.streampack.ext.srt.configuration.mediadescriptor.SrtMediaDescriptor
@@ -38,6 +42,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity() {
     private lateinit var previewSurface: SurfaceView
@@ -60,15 +67,22 @@ class MainActivity : Activity() {
             window.statusBarColor = BACKGROUND
             window.navigationBarColor = BACKGROUND
         }
-        frameBridge = EglFrameBridge { error ->
-            runOnUiThread {
-                if (this::outputStatus.isInitialized) outputStatus.text = "Compositor EGL: ${error.message}"
-            }
-        }
+        frameBridge = EglFrameBridge(
+            onError = { error ->
+                recordDebugSrtEvent("egl_error type=${error.javaClass.simpleName} detail=${safeDiagnostic(error.message)}")
+                runOnUiThread {
+                    if (this::outputStatus.isInitialized) outputStatus.text = "Compositor EGL: ${error.message}"
+                }
+            },
+            onFrameRendered = { count, timestampNs, width, height ->
+                recordDebugSrtEvent("egl_frame_rendered count=$count timestamp_ns=$timestampNs size=${width}x$height")
+            },
+        )
         player = ExoPlayer.Builder(this).build().also { exoPlayer ->
             exoPlayer.volume = 0f
             exoPlayer.addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(playbackState: Int) {
+                    recordDebugSrtEvent("player_state value=$playbackState is_playing=${exoPlayer.isPlaying}")
                     status.text = when (playbackState) {
                         Player.STATE_BUFFERING -> "Abrindo ou aguardando o fluxo SRT…"
                         Player.STATE_READY -> if (exoPlayer.isPlaying) "Recebendo vídeo do PC" else "Conectado; aguardando reprodução"
@@ -78,6 +92,7 @@ class MainActivity : Activity() {
                 }
 
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    recordDebugSrtEvent("player_is_playing value=$isPlaying")
                     if (isPlaying) status.text = "Recebendo vídeo do PC"
                 }
 
@@ -86,12 +101,14 @@ class MainActivity : Activity() {
                         videoWidth = videoSize.width
                         videoHeight = videoSize.height
                         frameBridge.configure(videoSize.width, videoSize.height)
+                        recordDebugSrtEvent("input_video_size=${videoSize.width}x${videoSize.height}")
                         Log.i(TAG, "input_video_size=${videoSize.width}x${videoSize.height}")
                         metrics.text = "Resolução recebida: ${videoSize.width}×${videoSize.height}\nFPS: ainda não medido\nProcessamento/saída OBS: pendentes"
                     }
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
+                    recordDebugSrtEvent("player_error code=${error.errorCodeName} detail=${safeDiagnostic(error.message)}")
                     Log.e(TAG, "input_playback_error=${error.errorCodeName}", error)
                     status.text = "Falha ao receber SRT: ${error.errorCodeName}"
                     metrics.text = error.message ?: "Verifique o endereço do PC e a rede local."
@@ -99,6 +116,8 @@ class MainActivity : Activity() {
             })
         }
         setContentView(buildScreen())
+        val debugSrtLoopback = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
+            intent.action == ACTION_DEBUG_SRT_LOOPBACK
         debugConnectEndpoint = if (
             applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
             intent.action == ACTION_DEBUG_CONNECT
@@ -115,6 +134,7 @@ class MainActivity : Activity() {
                 }
             }
         }
+        if (debugSrtLoopback) runSrtLoopbackProbe()
     }
 
     override fun onDestroy() {
@@ -209,7 +229,7 @@ class MainActivity : Activity() {
         val outputCard = card()
         outputCard.addView(label("RETORNO DE VÍDEO PARA O OBS", 11f, MUTED, bold = true), matchWrap())
         outputEndpointField = EditText(this).apply {
-            hint = "srt://IPV4_PRIVADO_DO_PC:9999?mode=caller&latency=120"
+            hint = "srt://IP_LOCAL:9998?mode=listener&latency=120000&payload_size=1316&transtype=live&messageapi=1"
             setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setTextColor(Color.WHITE)
@@ -311,7 +331,7 @@ class MainActivity : Activity() {
         try {
             activePlayer.stop()
             activePlayer.setVideoSurface(decoderSurface)
-            val source = ProgressiveMediaSource.Factory(SrtDataSource.Factory())
+            val source = ProgressiveMediaSource.Factory(SrtDataSource.Factory(applicationContext))
                 .createMediaSource(MediaItem.fromUri(uri))
             activePlayer.setMediaSource(source)
             activePlayer.prepare()
@@ -330,6 +350,90 @@ class MainActivity : Activity() {
         videoWidth = 0
         videoHeight = 0
     }
+
+    private fun runSrtLoopbackProbe() {
+        Thread({
+            val server = SrtSocket()
+            val executor = Executors.newSingleThreadExecutor()
+            var caller: SrtSocket? = null
+            var accepted: SrtSocket? = null
+            var stage = "configure"
+            try {
+                server.setSockFlag(SockOpt.TRANSTYPE, Transtype.LIVE)
+                server.setSockFlag(SockOpt.TSBPDMODE, false)
+                server.setSockFlag(SockOpt.LATENCY, 120)
+                server.setSockFlag(SockOpt.PAYLOADSIZE, 1316)
+                server.setSockFlag(SockOpt.MESSAGEAPI, true)
+                recordDebugSrtEvent("loopback_listener_message_api=${server.getSockFlag(SockOpt.MESSAGEAPI)}")
+                server.bind("127.0.0.1", 0)
+                server.listen(1)
+                recordDebugSrtEvent("loopback_listener_ready port=${server.localPort}")
+                val acceptFuture = executor.submit<SrtSocket> { server.accept().first }
+
+                val sender = SrtSocket().apply {
+                    setSockFlag(SockOpt.TRANSTYPE, Transtype.LIVE)
+                    setSockFlag(SockOpt.TSBPDMODE, false)
+                    setSockFlag(SockOpt.LATENCY, 120)
+                    setSockFlag(SockOpt.PAYLOADSIZE, 1316)
+                    setSockFlag(SockOpt.MESSAGEAPI, true)
+                    connect("127.0.0.1", server.localPort)
+                }
+                caller = sender
+                recordDebugSrtEvent("loopback_caller_connected")
+                val receiver = acceptFuture.get(5, TimeUnit.SECONDS)
+                accepted = receiver
+                recordDebugSrtEvent("loopback_accepted_message_api=${receiver.getSockFlag(SockOpt.MESSAGEAPI)}")
+                recordDebugSrtEvent("loopback_listener_accepted")
+
+                val payload = "srt-loopback".toByteArray()
+                recordDebugSrtEvent("loopback_caller_message_api=${sender.getSockFlag(SockOpt.MESSAGEAPI)}")
+                stage = "send_message"
+                val sent = sender.send(payload, MsgCtrl())
+                recordDebugSrtEvent("loopback_send_bytes=$sent")
+                stage = "receive_message"
+                val received = receiver.recv(payload.size, MsgCtrl())
+                val passed = sent == payload.size && received.contentEquals(payload)
+                val result = "loopback_${if (passed) "passed" else "failed"} sent=$sent received=${received.size}"
+                recordDebugSrtEvent(result)
+                runOnUiThread {
+                    status.text = if (passed) "SRT interno validado" else "Falha no teste SRT interno"
+                    metrics.text = result
+                }
+            } catch (error: Exception) {
+                val detail = error.message.orEmpty()
+                    .replace(Regex("\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b"), "<ip>")
+                    .take(240)
+                val result = "loopback_failed stage=$stage type=${error.javaClass.simpleName} detail=$detail"
+                recordDebugSrtEvent(result)
+                Log.e(TAG, result, error)
+                runOnUiThread {
+                    status.text = "Falha no teste SRT interno"
+                    metrics.text = result
+                }
+            } finally {
+                runCatching { accepted?.close() }
+                runCatching { caller?.close() }
+                runCatching { server.close() }
+                executor.shutdownNow()
+            }
+        }, "srt-loopback-probe").start()
+    }
+
+    private fun recordDebugSrtEvent(event: String) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        runCatching {
+            synchronized(DEBUG_LOG_LOCK) {
+                val file = File(filesDir, "srt_diagnostics.log")
+                if (file.length() > MAX_DIAGNOSTICS_BYTES) file.writeText("")
+                file.appendText("${System.currentTimeMillis()} $event\n")
+            }
+        }
+    }
+
+    private fun safeDiagnostic(value: String?): String = value.orEmpty()
+        .replace(Regex("\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b"), "<ip>")
+        .replace(Regex("\\s+"), " ")
+        .take(240)
 
     private fun startOutput() {
         val raw = outputEndpointField.text.toString().trim()
@@ -437,8 +541,11 @@ class MainActivity : Activity() {
 
     companion object {
         const val ACTION_DEBUG_CONNECT = "com.codingbr.snapdragonweblab.DEBUG_CONNECT"
+        const val ACTION_DEBUG_SRT_LOOPBACK = "com.codingbr.snapdragonweblab.DEBUG_SRT_LOOPBACK"
         const val EXTRA_DEBUG_INPUT_ENDPOINT = "debug_input_endpoint"
         private const val TAG = "SnapdragonWebcam"
+        private const val MAX_DIAGNOSTICS_BYTES = 64 * 1024L
+        private val DEBUG_LOG_LOCK = Any()
         private const val BACKGROUND = 0xFF08121B.toInt()
         private const val CARD = 0xFF111F2A.toInt()
         private const val MUTED = 0xFF9AB8C2.toInt()

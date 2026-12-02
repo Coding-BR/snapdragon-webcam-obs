@@ -174,7 +174,7 @@ $arguments += @(
     '-b:v', '1800k', '-maxrate:v', '1800k', '-bufsize:v', '3600k',
     '-profile:v', 'main', '-g', "$Fps", '-bf', '0', '-pix_fmt', 'yuv420p',
     '-flush_packets', '1', '-f', 'mpegts',
-    "srt://${PhoneAddress}:${Port}?mode=caller&latency=${latencyMicroseconds}&payload_size=1316&transtype=live"
+    "srt://${PhoneAddress}:${Port}?mode=caller&latency=${latencyMicroseconds}&payload_size=1316&transtype=live&messageapi=1"
 )
 if ($RunDurationSeconds -gt 0) {
     $outputUrl = $arguments[-1]
