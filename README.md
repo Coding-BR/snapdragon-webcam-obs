@@ -6,7 +6,7 @@ Projeto para usar a EMEET S600L ligada por USB ao PC, enviar o vídeo ao REDMAGI
 
 O plano oficial com 87 tarefas marcáveis está em [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md); a arquitetura está em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). **8/87 tarefas** têm evidência suficiente para serem marcadas como concluídas.
 
-O APK debug atual 0.8.3 (`versionCode=11`) compila e está instalado no NX809J/API 36. O 0.8.3 inclui tratamento de novos comandos de conexão entregues à Activity que já está aberta; a compilação e instalação foram confirmadas, e a validação dinâmica desse comando continua pendente. Em 02/12/2026, ensaios SRT sintéticos na versão 0.8.2 validaram paisagem 1280×720 e retrato 720×1280; o PC decodificou 361 quadros em 12 s e 241 em 8 s, respectivamente, sem autorrotação. As métricas Android identificaram o encoder de hardware `c2.qti.avc.encoder`, concluindo `SPIKE-03`. Uma sonda posterior manteve uma entrada OBS temporária ativa enquanto a saída SRT do telefone estava aberta, mas a cena foi removida antes do fim dos 18 s. `SPIKE-04` permanece aberto até repetir com o receptor OBS ativo durante todo o fluxo e medir resolução, timestamps e recuperação. Áudio e a EMEET S600L ainda não foram validados. O progresso oficial é **8/87 tarefas**; veja [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md).
+O APK debug atual 0.8.5 (`versionCode=13`) compila e está instalado no NX809J/API 36. O `singleTop` e o recebimento de comandos por `onNewIntent` foram verificados com uma única instância da Activity. A sonda local SRT `FILE`/buffer API passou duas vezes (12 bytes); em `LIVE`/Message API, essa sonda local ainda falha na recepção e não é usada como prova do fluxo de vídeo. Em 02/12/2026, um ensaio sintético de 18 s atravessou PC → NX809J → OBS com a cena mantida ativa: a gravação OBS contém H.264 1280×720 a 30 FPS, 733 quadros em 24,43 s; 19 de 24 amostras de quadros em intervalos de 1 s eram distintas, e o OBS reportou zero quadros descartados na saída. No telefone, a saída permaneceu aberta e o encoder recebeu 480 submissões de quadros. `SPIKE-04` continua aberto para timestamps/latência ponta a ponta, recuperação após queda e a decisão de áudio. Não houve captura de tela nem uso da webcam física. A EMEET S600L ainda não foi validada; o progresso oficial permanece **8/87 tarefas**, com M1 em **2/7**. Veja [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md).
 
 O status detalhado é **8/87 tarefas concluídas**. Siga a ordem e marque cada critério somente com evidência no [plano oficial](docs/PROJECT_PLAN.md); consulte os [resultados de teste](docs/TEST_RESULTS.md).
 
@@ -21,7 +21,7 @@ O plano inclui modo sem IA, filtros GPU, perfis, efeitos faciais, proteção con
 
 ## Histórico do protótipo antigo
 
-O protótipo Camera2 foi removido em `AND-01`. O APK não pede a permissão `CAMERA`; contém uma tela de conexão e um receptor SRT experimental. Handshake, decodificação, composição EGL e retorno H.264 do telefone ao receptor FFmpeg no PC foram observados com fontes sintéticas. Uma fonte OBS temporária foi relatada ativa/visível pela API durante uma amostra curta, ainda sem validação visual nem sessão sustentada.
+O protótipo Camera2 foi removido em `AND-01`. O APK não pede a permissão `CAMERA`; contém uma tela de conexão e um receptor SRT experimental. Handshake, decodificação, composição EGL e retorno H.264 foram exercitados com fontes sintéticas. Uma gravação OBS sustentada confirmou a chegada de conteúdo sintético variável; timestamps de ponta a ponta, recuperação e áudio continuam pendentes.
 
 ## Construção
 
@@ -31,7 +31,7 @@ O app pode ser compilado com JDK 17+ e Android SDK 37. O build usa Gradle 9.4.1,
 .\gradlew.bat assembleDebug
 ```
 
-O build atual valida a compilação, dependências, manifesto sem câmera e o round-trip de vídeo sintético até um receptor FFmpeg no PC. Ainda não comprova exibição no OBS, operação com a S600L ou desempenho sustentado. As instruções de instalação e configuração do produto serão finalizadas em `REL-04`.
+O build valida compilação, dependências e manifesto sem permissão de câmera. A evidência separada de integração confirma um round-trip sintético até uma gravação OBS; isso ainda não comprova latência, recuperação, sincronismo A/V nem operação com a S600L. As instruções de instalação e configuração do produto serão finalizadas em `REL-04`.
 
 No APK debug, os eventos de conexão SRT, estado do Media3, resolução e quadros EGL ficam somente no armazenamento privado do telefone. Leia-os pelo ADB com `adb shell run-as com.codingbr.snapdragonweblab cat files/srt_diagnostics.log`; não há envio automático desses dados.
 

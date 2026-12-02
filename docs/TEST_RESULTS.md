@@ -167,7 +167,9 @@ Data: 2026-12-02
 
 - **Artefato** — [resumo sanitizado da evidência](evidence/android_0.8.2_roundtrip_summary.md).
 
-## SRT Android → OBS — sonda parcial — 2026-12-02
+## SRT Android → OBS — sonda inicial parcial — 2026-12-02
+
+Esta primeira sonda foi sucedida pelo ensaio sustentado documentado mais abaixo; as observações seguintes são preservadas como histórico do diagnóstico.
 
 - **Configuração** — NX809J com Snapdragon Webcam Lab 0.8.2, OBS Studio 33.0.3 e FFmpeg 9.1. Uma fonte sintética H.264/AAC 1280×720 a 30 FPS enviou SRT ao Android (`38827`); o app iniciou a saída SRT para uma fonte `ffmpeg_source` temporária do OBS (`38828`).
 - **Observado** — O OBS informou `videoActive=true` e `videoShowing=true` para a fonte temporária. Esses campos descrevem o estado/visibilidade da fonte, não contam quadros decodificados. Na amostra, as estatísticas globais do OBS mostraram cerca de 30 FPS e zero quadros descartados na saída; o contador global de quadros de renderização descartados era 26. A telemetria local do Android registrou entrada/saída de quadros 1280×720, `output_open=true` e `output_streaming=true` no início.
@@ -181,3 +183,11 @@ Data: 2026-12-02
 - **Alteração** — `MainActivity.onNewIntent` passa a tratar `ACTION_DEBUG_CONNECT` e `ACTION_DEBUG_SRT_LOOPBACK` quando o Android entrega a ação à Activity que já está aberta. A nova sessão encerra a anterior, aplica os dois endpoints recebidos e permite iniciar novamente a saída de depuração sem `force-stop`.
 - **Build/instalação** — `:app:assembleDebug` passou; `adb install -r` retornou `Success`; o NX809J/API 36 informou `versionName=0.8.3`, `versionCode=11`. SHA-256: `E04C65FB6BDFE6ED97E541EEEBD1372C782CD70631E91F3FF630723D8B1AB029`.
 - **Limite** — O aparelho voltou ao estado de suspensão após a instalação; o reenvio do intent e o round-trip OBS com a cena mantida ativa ainda aguardam confirmação dinâmica. Nenhum item do plano foi marcado por esta alteração; o progresso continua **8/87**.
+
+## Ensaio sustentado no OBS e verificações Android 0.8.5 — 2026-12-02
+
+- **Fluxo de vídeo** — Foi repetido o fluxo sintético PC → NX809J → OBS com a fonte e a cena OBS mantidas durante os 18 s do emissor. No OBS 33.0.3, `ffprobe` identificou saída H.264 1280×720/30, 733 quadros e 24,433 s de gravação (incluindo a janela ao redor da fonte). Hashes de 24 quadros amostrados a cada segundo encontraram 19 amostras distintas. A API reportou `videoActive=true`/`videoShowing=true`; estatísticas globais indicaram cerca de 30 FPS e zero quadros descartados na saída. O arquivo temporário foi removido após análise de metadados e hashes.
+- **Android durante o fluxo** — A telemetria da sessão sustentada registrou entrada 1280×720, saída SRT aberta/streaming e 480 submissões à superfície do encoder. A saída fechou após o emissor encerrar normalmente. Esse encerramento não é tratado como falha de transporte.
+- **Android 0.8.5 (`versionCode=13`)** — `:app:assembleDebug` passou e `adb install -r` retornou `Success`; `dumpsys package` confirmou a versão no NX809J/API 36. SHA-256 do APK: `CB45F123D96C16073D0456BF2F5AB4D426BECD58FF56BBEC6706F992B376BB71`. `singleTop` e `onNewIntent` foram verificados: o comando chegou à Activity existente, com um único `ActivityRecord`. O teste local `FILE`/buffer API completou duas rodadas de 12 bytes. Em `LIVE`/Message API, a sonda local falhou no recebimento com `Incorrect use of Message API`; trocar o diagnóstico para `FILE`/buffer API torna seu escopo explícito, mas não afirma que a Message API local foi corrigida nem altera o fluxo de produção.
+- **Limites e progresso** — Nenhuma tela foi capturada; não houve webcam física nem regra de Firewall alterada. O vídeo sintético variável chegou à gravação OBS, mas não foram medidos timestamps correlacionados/latência ponta a ponta, recuperação após queda ou sincronismo de áudio. Portanto `SPIKE-04` segue aberto, M1 permanece em **2/7** e o total em **8/87**. A EMEET S600L aguarda validação física.
+- **Evidência** — [registro sanitizado do ensaio sustentado](evidence/android_obs_srt_probe_2026-12-02.md).

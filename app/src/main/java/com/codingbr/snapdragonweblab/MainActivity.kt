@@ -33,7 +33,6 @@ import com.codingbr.snapdragonweblab.transport.video.StreamPackSurfaceSource
 import com.codingbr.snapdragonweblab.transport.SrtDataSource
 import io.github.thibaultbee.srtdroid.core.enums.SockOpt
 import io.github.thibaultbee.srtdroid.core.enums.Transtype
-import io.github.thibaultbee.srtdroid.core.models.MsgCtrl
 import io.github.thibaultbee.srtdroid.core.models.SrtSocket
 import io.github.thibaultbee.streampack.core.streamers.single.VideoOnlySingleStreamer
 import io.github.thibaultbee.streampack.core.streamers.single.VideoConfig
@@ -191,6 +190,7 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        recordDebugSrtEvent("debug_intent_received action=${intent.action ?: "none"}")
 
         when (intent.action) {
             ACTION_DEBUG_CONNECT -> {
@@ -415,11 +415,8 @@ class MainActivity : Activity() {
             var accepted: SrtSocket? = null
             var stage = "configure"
             try {
-                server.setSockFlag(SockOpt.TRANSTYPE, Transtype.LIVE)
-                server.setSockFlag(SockOpt.TSBPDMODE, false)
-                server.setSockFlag(SockOpt.LATENCY, 120)
-                server.setSockFlag(SockOpt.PAYLOADSIZE, 1316)
-                server.setSockFlag(SockOpt.MESSAGEAPI, true)
+                server.setSockFlag(SockOpt.TRANSTYPE, Transtype.FILE)
+                server.setSockFlag(SockOpt.MESSAGEAPI, false)
                 recordDebugSrtEvent("loopback_listener_message_api=${server.getSockFlag(SockOpt.MESSAGEAPI)}")
                 server.bind("127.0.0.1", 0)
                 server.listen(1)
@@ -427,11 +424,8 @@ class MainActivity : Activity() {
                 val acceptFuture = executor.submit<SrtSocket> { server.accept().first }
 
                 val sender = SrtSocket().apply {
-                    setSockFlag(SockOpt.TRANSTYPE, Transtype.LIVE)
-                    setSockFlag(SockOpt.TSBPDMODE, false)
-                    setSockFlag(SockOpt.LATENCY, 120)
-                    setSockFlag(SockOpt.PAYLOADSIZE, 1316)
-                    setSockFlag(SockOpt.MESSAGEAPI, true)
+                    setSockFlag(SockOpt.TRANSTYPE, Transtype.FILE)
+                    setSockFlag(SockOpt.MESSAGEAPI, false)
                     connect("127.0.0.1", server.localPort)
                 }
                 caller = sender
@@ -444,15 +438,15 @@ class MainActivity : Activity() {
                 val payload = "srt-loopback".toByteArray()
                 recordDebugSrtEvent("loopback_caller_message_api=${sender.getSockFlag(SockOpt.MESSAGEAPI)}")
                 stage = "send_message"
-                val sent = sender.send(payload, MsgCtrl())
+                val sent = sender.send(payload)
                 recordDebugSrtEvent("loopback_send_bytes=$sent")
                 stage = "receive_message"
-                val received = receiver.recv(payload.size, MsgCtrl())
+                val received = receiver.recv(payload.size)
                 val passed = sent == payload.size && received.contentEquals(payload)
-                val result = "loopback_${if (passed) "passed" else "failed"} sent=$sent received=${received.size}"
+                val result = "loopback_${if (passed) "passed" else "failed"} mode=file message_api=false sent=$sent received=${received.size}"
                 recordDebugSrtEvent(result)
                 runOnUiThread {
-                    status.text = if (passed) "SRT interno validado" else "Falha no teste SRT interno"
+                    status.text = if (passed) "SRT local buffer API validada" else "Falha no loopback SRT buffer API"
                     metrics.text = result
                 }
             } catch (error: Exception) {
@@ -463,7 +457,7 @@ class MainActivity : Activity() {
                 recordDebugSrtEvent(result)
                 Log.e(TAG, result, error)
                 runOnUiThread {
-                    status.text = "Falha no teste SRT interno"
+                    status.text = "Falha no loopback SRT buffer API"
                     metrics.text = result
                 }
             } finally {
