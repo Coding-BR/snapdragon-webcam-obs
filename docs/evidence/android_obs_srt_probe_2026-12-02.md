@@ -22,3 +22,10 @@
 O fluxo sintético PC → NX809J → gravação OBS funcionou durante toda a fonte de 18 s e produziu conteúdo de vídeo variável em H.264 1280×720/30. Isso fecha a lacuna da sonda inicial, cuja cena OBS havia sido removida antes do fim do fluxo. Ainda faltam timestamps correlacionados para medir latência ponta a ponta, recuperação após uma queda provocada e uma decisão/medição de áudio; por isso `SPIKE-04` permanece aberto. A prévia não foi capturada, a câmera externa não foi usada e a evidência não demonstra suporte físico à EMEET S600L.
 
 O MP4 foi usado apenas para extrair metadados e hashes de quadros e depois removido. A cena/fonte temporária foi removida, a cena anterior foi restaurada, o WebSocket de controle voltou a desligado (porta padrão 4455, autenticação ligada) e a opção USB `stay-on` foi restaurada a desligado. Nenhuma regra de Firewall foi alterada.
+
+## Reteste do APK 0.8.5 — 2026-12-02
+
+- FFmpeg 9.1 gerou `testsrc2` H.264/MPEG-TS 1280×720/30 por 18 s e enviou 539 quadros ao listener Android `38627`. Uma tentativa anterior na porta `38827` não completou handshake; a causa não foi determinada.
+- O NX809J aceitou o handshake SRT versão 5, recebeu pacotes de 1316 bytes e reportou vídeo 1280×720. Os contadores chegaram a 480 quadros decodificados e submetidos ao encoder; o StreamPack registrou `output_open=true` e `output_streaming=true` durante a sessão. A sessão terminou junto com o emissor sintético.
+- A Media Source isolada do OBS escutou em `38828`. `ffprobe` encontrou H.264 1280×720/30, 1556 quadros e 51,867 s, duração maior que a fonte de 18 s. Em 52 amostras por segundo, 29 hashes foram distintos. O MP4 incluía AAC das entradas globais configuradas no OBS, então foi excluído como artefato e apagado, assim como os dois MP4 temporários de tentativas anteriores.
+- O teste foi sintético. Não valida webcam USB física, áudio, sincronismo, latência correlacionada ou recuperação após queda. A cena OBS original foi restaurada; a cena isolada de teste foi mantida. O telefone voltou a suspender e não foi desbloqueado por automação.
