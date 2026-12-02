@@ -26,8 +26,9 @@ Na primeira abertura, conceda a permissão de câmera no próprio Android. A per
 - `FrameSource`: contrato de fonte de quadros para manter Camera2 e futura captura UVC separadas.
 - `Camera2PhoneSource`: backend provisório da câmera interna, usado para validar o pipeline no aparelho.
 - `MainActivity`: prévia e métricas locais.
-- `docs/PROJECT_PLAN.md`: fases, limites e critérios derivados da especificação V3.
+- [Plano do projeto](docs/PROJECT_PLAN.md) com checklist, ordem de implementação e critérios de aceitação da V3.
+- [Registro de validação](docs/TEST_RESULTS.md) com resultados vinculados às tarefas do plano.
 
 ## Próxima etapa
 
-Quando a S600L estiver disponível, implementar e testar um backend USB Host/UVC real, confirmar os modos efetivamente negociados e inspecionar os controles anunciados. O projeto não deve presumir que os comandos HID ou modos de vídeo funcionam sem hardware.
+Confirmar no NX809J a prévia corrigida (BASE-04) e entregar quadros com timestamps ao pipeline comum (PIPE-01). A câmera interna permite avançar no compositor, no OBS e nos efeitos faciais enquanto a S600L não estiver disponível.
