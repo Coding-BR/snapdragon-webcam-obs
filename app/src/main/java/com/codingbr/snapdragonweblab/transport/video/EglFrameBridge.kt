@@ -28,6 +28,7 @@ class EglFrameBridge(
     private val onDecodedFps: (Double, Long) -> Unit = { _, _ -> },
     private val onEncoderFrameSubmitted: (Long, Long, Int, Int) -> Unit = { _, _, _, _ -> },
     private val onPreviewFrameSubmitted: (Long, Long, Int, Int) -> Unit = { _, _, _, _ -> },
+    private val onFrameTimingSnapshot: (FrameTimingSnapshot, Long) -> Unit = { _, _ -> },
 ) : SurfaceTexture.OnFrameAvailableListener {
     private val renderThread = HandlerThread("snapdragon-frame-bridge").apply { start() }
     private val handler = Handler(renderThread.looper)
@@ -56,6 +57,10 @@ class EglFrameBridge(
     private var decodedFrameCount = 0L
     private var fpsWindowStartNs = 0L
     private var fpsWindowFrameCount = 0L
+    private var timingWindowStartNs = 0L
+    private val textureUpdateTimings = TimingSamples()
+    private val encoderSubmitTimings = TimingSamples()
+    private val previewSubmitTimings = TimingSamples()
     private var encoderFrameSubmittedCount = 0L
     private var previewFrameSubmittedCount = 0L
 
@@ -119,10 +124,12 @@ class EglFrameBridge(
     override fun onFrameAvailable(surfaceTexture: SurfaceTexture) {
         if (surfaceTexture !== decoderTexture) return
         try {
+            val textureUpdateStartedNs = SystemClock.elapsedRealtimeNanos()
             surfaceTexture.updateTexImage()
             surfaceTexture.getTransformMatrix(textureMatrix)
             val timestampNs = surfaceTexture.timestamp
             val observedElapsedNs = SystemClock.elapsedRealtimeNanos()
+            textureUpdateTimings.add(observedElapsedNs - textureUpdateStartedNs)
             decodedFrameCount++
             if (fpsWindowStartNs == 0L) {
                 fpsWindowStartNs = observedElapsedNs
@@ -142,8 +149,11 @@ class EglFrameBridge(
                 Log.i(TAG, "decoded_frames=$decodedFrameCount timestamp_ns=$timestampNs observed_elapsed_ns=$observedElapsedNs size=${frameWidth}x$frameHeight")
                 onDecodedFrame(decodedFrameCount, timestampNs, frameWidth, frameHeight)
             }
-            drawTarget(encoderTarget, timestampNs)
-            drawTarget(previewTarget, timestampNs)
+            val encoderSubmitNs = drawTarget(encoderTarget, timestampNs)
+            if (encoderSubmitNs > 0L) encoderSubmitTimings.add(encoderSubmitNs)
+            val previewSubmitNs = drawTarget(previewTarget, timestampNs)
+            if (previewSubmitNs > 0L) previewSubmitTimings.add(previewSubmitNs)
+            reportFrameTimingIfDue(observedElapsedNs)
         } catch (error: Throwable) {
             onError(error)
         }
@@ -153,6 +163,10 @@ class EglFrameBridge(
         handler.post {
             fpsWindowStartNs = 0L
             fpsWindowFrameCount = 0L
+            timingWindowStartNs = 0L
+            textureUpdateTimings.clear()
+            encoderSubmitTimings.clear()
+            previewSubmitTimings.clear()
         }
     }
 
@@ -278,8 +292,9 @@ class EglFrameBridge(
         }
     }
 
-    private fun drawTarget(target: Target?, timestampNs: Long) {
-        if (target == null || !target.surface.isValid) return
+    private fun drawTarget(target: Target?, timestampNs: Long): Long {
+        if (target == null || !target.surface.isValid) return 0L
+        val startedNs = SystemClock.elapsedRealtimeNanos()
         check(EGL14.eglMakeCurrent(display, target.eglSurface, target.eglSurface, context)) {
             "Could not activate EGL output surface"
         }
@@ -305,6 +320,7 @@ class EglFrameBridge(
             }
         }
         check(EGL14.eglSwapBuffers(display, target.eglSurface)) { "Could not submit video frame" }
+        val elapsedNs = SystemClock.elapsedRealtimeNanos() - startedNs
         if (target.presentationTimeEnabled) {
             encoderFrameSubmittedCount++
             if (encoderFrameSubmittedCount == 1L || encoderFrameSubmittedCount % 60L == 0L) {
@@ -315,6 +331,61 @@ class EglFrameBridge(
             if (previewFrameSubmittedCount == 1L || previewFrameSubmittedCount % 60L == 0L) {
                 onPreviewFrameSubmitted(previewFrameSubmittedCount, timestampNs, target.width, target.height)
             }
+        }
+        return elapsedNs
+    }
+
+    private fun reportFrameTimingIfDue(nowNs: Long) {
+        if (timingWindowStartNs == 0L) {
+            timingWindowStartNs = nowNs
+            return
+        }
+        if (nowNs - timingWindowStartNs < FPS_SAMPLE_INTERVAL_NS) return
+        onFrameTimingSnapshot(
+            FrameTimingSnapshot(
+                textureUpdate = textureUpdateTimings.snapshot(),
+                encoderSubmit = encoderSubmitTimings.snapshot(),
+                previewSubmit = previewSubmitTimings.snapshot(),
+            ),
+            nowNs,
+        )
+        timingWindowStartNs = nowNs
+        textureUpdateTimings.clear()
+        encoderSubmitTimings.clear()
+        previewSubmitTimings.clear()
+    }
+
+    private class TimingSamples {
+        private val values = LongArray(MAX_TIMING_SAMPLES)
+        private var count = 0
+        private var nextIndex = 0
+
+        fun add(valueNs: Long) {
+            values[nextIndex] = valueNs.coerceAtLeast(0L)
+            nextIndex = (nextIndex + 1) % values.size
+            count = (count + 1).coerceAtMost(values.size)
+        }
+
+        fun snapshot(): TimingPercentiles {
+            if (count == 0) return TimingPercentiles(sampleCount = 0)
+            val sorted = values.copyOf(count)
+            sorted.sort()
+            return TimingPercentiles(
+                sampleCount = count,
+                p50Ms = percentile(sorted, 0.50),
+                p95Ms = percentile(sorted, 0.95),
+                p99Ms = percentile(sorted, 0.99),
+            )
+        }
+
+        fun clear() {
+            count = 0
+            nextIndex = 0
+        }
+
+        private fun percentile(sorted: LongArray, fraction: Double): Double {
+            val index = kotlin.math.ceil((sorted.lastIndex * fraction)).toInt()
+            return sorted[index] / NANOS_PER_MILLISECOND
         }
     }
 
@@ -392,8 +463,23 @@ class EglFrameBridge(
         const val TAG = "FrameBridge"
         const val FPS_SAMPLE_INTERVAL_NS = 1_000_000_000L
         const val NANOS_PER_SECOND = 1_000_000_000.0
+        const val NANOS_PER_MILLISECOND = 1_000_000.0
+        const val MAX_TIMING_SAMPLES = 256
         const val DEFAULT_WIDTH = 640
         const val DEFAULT_HEIGHT = 360
         const val EGL_RECORDABLE_ANDROID = 0x3142
     }
 }
+
+data class TimingPercentiles(
+    val sampleCount: Int,
+    val p50Ms: Double? = null,
+    val p95Ms: Double? = null,
+    val p99Ms: Double? = null,
+)
+
+data class FrameTimingSnapshot(
+    val textureUpdate: TimingPercentiles,
+    val encoderSubmit: TimingPercentiles,
+    val previewSubmit: TimingPercentiles,
+)

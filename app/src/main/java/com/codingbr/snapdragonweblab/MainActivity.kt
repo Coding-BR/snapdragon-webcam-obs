@@ -32,7 +32,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import com.codingbr.snapdragonweblab.transport.video.EglFrameBridge
+import com.codingbr.snapdragonweblab.transport.video.FrameTimingSnapshot
 import com.codingbr.snapdragonweblab.transport.video.StreamPackSurfaceSource
+import com.codingbr.snapdragonweblab.transport.video.TimingPercentiles
 import com.codingbr.snapdragonweblab.transport.SrtDataSource
 import io.github.thibaultbee.srtdroid.core.enums.SockOpt
 import io.github.thibaultbee.srtdroid.core.enums.Transtype
@@ -72,6 +74,7 @@ class MainActivity : Activity() {
     private var videoWidth = 0
     private var videoHeight = 0
     private var inputFps = 0.0
+    private var renderTimingSummary: String? = null
     private var debugConnectEndpoint: String? = null
     private var debugOutputEndpoint: String? = null
     private var debugOutputAutoStarted = false
@@ -122,6 +125,19 @@ class MainActivity : Activity() {
             onPreviewFrameSubmitted = { count, timestampNs, width, height ->
                 recordDebugSrtEvent("preview_surface_frame_submitted count=$count timestamp_ns=$timestampNs size=${width}x$height")
             },
+            onFrameTimingSnapshot = { snapshot, elapsedRealtimeNs ->
+                val summary = formatFrameTiming(snapshot)
+                val details = listOf(
+                    timingDiagnostic("texture_update", snapshot.textureUpdate),
+                    timingDiagnostic("encoder_submit", snapshot.encoderSubmit),
+                    timingDiagnostic("preview_submit", snapshot.previewSubmit),
+                ).joinToString(" ")
+                recordDebugSrtEvent("frame_timing elapsed_realtime_ns=$elapsedRealtimeNs $details")
+                runOnUiThread {
+                    renderTimingSummary = summary
+                    updateInputMetrics()
+                }
+            },
         )
         player = ExoPlayer.Builder(this).build().also { exoPlayer ->
             exoPlayer.volume = 0f
@@ -142,6 +158,7 @@ class MainActivity : Activity() {
                         videoWidth = 0
                         videoHeight = 0
                         inputFps = 0.0
+                        renderTimingSummary = null
                         frameBridge.resetFpsWindow()
                         updateInputMetrics()
                         scheduleInputReconnect("stream_ended")
@@ -179,6 +196,7 @@ class MainActivity : Activity() {
                         videoWidth = 0
                         videoHeight = 0
                         inputFps = 0.0
+                        renderTimingSummary = null
                         frameBridge.resetFpsWindow()
                         updateInputMetrics()
                         status.text = "Falha ao receber SRT: ${error.errorCodeName}"
@@ -400,7 +418,7 @@ class MainActivity : Activity() {
 
         val metricsCard = card()
         metricsCard.addView(label("DIAGNÓSTICO", 11f, MUTED, bold = true), matchWrap())
-        metrics = label("Resolução: aguardando primeiro quadro\nFPS decodificados: --\nPerdas/latência ponta a ponta: ainda não medidas", 13f, Color.WHITE).apply {
+        metrics = label("Resolução: aguardando primeiro quadro\nFPS decodificados: --\nTempos EGL: aguardando quadros\nLatência ponta a ponta/perdas de rede: não medidas", 13f, Color.WHITE).apply {
             setPadding(0, dp(10), 0, 0)
         }
         metricsCard.addView(metrics, matchWrap())
@@ -474,6 +492,7 @@ class MainActivity : Activity() {
             else -> "Conectando ao PC…"
         }
         inputFps = 0.0
+        renderTimingSummary = null
         frameBridge.resetFpsWindow()
         metrics.text = "Android caller → PC listener $host:${uri.port} • aguardando MPEG-TS"
         try {
@@ -506,6 +525,7 @@ class MainActivity : Activity() {
         frameBridge.resetFpsWindow()
         status.text = "Desconectado"
         inputFps = 0.0
+        renderTimingSummary = null
         videoWidth = 0
         videoHeight = 0
         updateInputMetrics()
@@ -546,8 +566,27 @@ class MainActivity : Activity() {
             "aguardando primeiro quadro"
         }
         val fps = if (inputFps > 0.0) String.format(Locale.US, "%.1f", inputFps) else "--"
-        metrics.text = "Resolução recebida: $resolution\nFPS decodificados na ponte EGL: $fps\nPerdas/latência ponta a ponta: ainda não medidas"
+        val timing = renderTimingSummary ?: "Tempos de processamento EGL: aguardando quadros"
+        metrics.text = "Resolução recebida: $resolution\nFPS decodificados na ponte EGL: $fps\n$timing\nLatência ponta a ponta/perdas de rede: não medidas"
     }
+
+    private fun formatFrameTiming(snapshot: FrameTimingSnapshot): String = listOf(
+        "Atualização da textura p50/p95/p99 (ms): ${formatPercentiles(snapshot.textureUpdate)}",
+        "Submissão EGL ao encoder p50/p95/p99 (ms): ${formatPercentiles(snapshot.encoderSubmit)}",
+        "Submissão EGL à prévia p50/p95/p99 (ms): ${formatPercentiles(snapshot.previewSubmit)}",
+    ).joinToString("\n")
+
+    private fun formatPercentiles(timing: TimingPercentiles): String {
+        if (timing.sampleCount == 0) return "--"
+        return listOf(timing.p50Ms, timing.p95Ms, timing.p99Ms)
+            .joinToString(" / ") { value -> value?.let { String.format(Locale.US, "%.2f", it) } ?: "--" }
+    }
+
+    private fun timingDiagnostic(prefix: String, timing: TimingPercentiles): String =
+        "${prefix}_samples=${timing.sampleCount} " +
+            "${prefix}_p50_ms=${timing.p50Ms?.let { String.format(Locale.US, "%.3f", it) } ?: "na"} " +
+            "${prefix}_p95_ms=${timing.p95Ms?.let { String.format(Locale.US, "%.3f", it) } ?: "na"} " +
+            "${prefix}_p99_ms=${timing.p99Ms?.let { String.format(Locale.US, "%.3f", it) } ?: "na"}"
 
     private fun runSrtLoopbackProbe() {
         Thread({
