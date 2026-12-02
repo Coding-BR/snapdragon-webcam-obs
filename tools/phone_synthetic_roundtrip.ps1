@@ -54,12 +54,12 @@ function Assert-PhoneUnlocked {
 
 function Stop-ProcessTree([int]$RootProcessId) {
     $childProcesses = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $RootProcessId" -ErrorAction SilentlyContinue)
+    Stop-Process -Id $RootProcessId -Force -ErrorAction SilentlyContinue
     foreach ($child in $childProcesses) {
         if ($child.Name -ieq 'ffmpeg.exe') {
             Stop-Process -Id $child.ProcessId -Force -ErrorAction SilentlyContinue
         }
     }
-    Stop-Process -Id $RootProcessId -Force -ErrorAction SilentlyContinue
 }
 
 if (-not (Test-PrivateIPv4 $PcAddress)) {
