@@ -11,6 +11,7 @@ import android.opengl.GLES11Ext
 import android.opengl.GLES20
 import android.os.Handler
 import android.os.HandlerThread
+import android.util.Log
 import android.view.Surface
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -47,6 +48,7 @@ class EglFrameBridge(
     private var positionLocation = -1
     private var textureLocation = -1
     private var matrixLocation = -1
+    private var renderedFrameCount = 0L
 
     fun initialize(onReady: (Surface) -> Unit) {
         handler.post {
@@ -109,6 +111,10 @@ class EglFrameBridge(
             surfaceTexture.updateTexImage()
             surfaceTexture.getTransformMatrix(textureMatrix)
             val timestampNs = surfaceTexture.timestamp
+            renderedFrameCount++
+            if (renderedFrameCount == 1L || renderedFrameCount % 60L == 0L) {
+                Log.i(TAG, "decoded_frames=$renderedFrameCount timestamp_ns=$timestampNs size=${frameWidth}x$frameHeight")
+            }
             drawTarget(encoderTarget, timestampNs)
             drawTarget(previewTarget, timestampNs)
         } catch (error: Throwable) {
@@ -338,6 +344,7 @@ class EglFrameBridge(
     )
 
     private companion object {
+        const val TAG = "FrameBridge"
         const val DEFAULT_WIDTH = 640
         const val DEFAULT_HEIGHT = 360
         const val EGL_RECORDABLE_ANDROID = 0x3142

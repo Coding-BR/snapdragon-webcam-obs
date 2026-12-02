@@ -4,13 +4,28 @@ Este é o checklist oficial do projeto. Ele combina os requisitos aproveitáveis
 
 ## Estado atual
 
+- Atualizado em **2026-12-02**. A contagem das caixas deste arquivo foi conferida: **7/87 concluídas; 80 abertas**. Concluídas: `ARCH-01`, `ARCH-02`, `ARCH-03`, `WIN-01`, `WIN-06`, `AND-01` e `SPIKE-01`. A webcam EMEET S600L ainda não está disponível.
 - Arquitetura do produto e especificação V3 revisadas e reconciliadas: concluído.
 - Protótipo Camera2 anterior: compilado e instalado como experimento, mas obsoleto para o fluxo acordado. Não conta como captura, processamento ou transmissão do MVP.
-- Código Android 0.4.0: receptor SRT via `srtdroid 1.10.1`, decoder Media3 em `SurfaceTexture`, compositor EGL/GLES de identidade, prévia e fonte Surface customizada para encoder/saída SRT de vídeo pelo StreamPack `3.2.1`. `assembleDebug` passou; o APK foi instalado e `MainActivity` iniciou no NX809J. PC e telefone estão na mesma rede e o telefone respondeu a ping; nenhum fluxo SRT foi enviado ao app porque a tela continua bloqueada. AND-02/03/06/07/08 e SPIKE-03/04/05 seguem desmarcados.
+- Código Android **0.5.0**: receptor SRT por `srtdroid 1.10.1`, decoder Media3, compositor EGL/GLES de identidade e candidato de encoder/saída SRT pelo StreamPack `3.2.1`. `assembleDebug` passou; APK ARM64 instalado no NX809J/API 36. A atividade está em execução, mas a tela do sistema continua bloqueada, então a interface não foi inspecionada.
+- Estado da rede do teste: o app mantém um socket UDP em `:9998`; sondas TCP e UDP simples do PC chegaram ao telefone. Duas tentativas de SRT caller do PC falharam com `I/O error`, inclusive após corrigir a unidade de latência do FFmpeg. Isso elimina a hipótese de isolamento total da rede, mas **não prova** handshake SRT, quadro recebido, encode ou retorno ao OBS. Nenhuma regra do Firewall foi alterada. Ver [TEST_RESULTS.md](TEST_RESULTS.md).
+- Unidade de latência corrigida nos scripts: FFmpeg espera microssegundos (`120 ms` é enviado como `120000`); o campo de URL usado pelo wrapper Android recebe milissegundos. A correção foi compilada e instalada, mas ainda não resolveu o handshake SRT.
 - Transporte candidato: entrada SRT com modos caller/listener e saída SRT/MPEG-TS como caller. Dependências alinhadas a AGP 9.2.1/Kotlin 2.4.10/SDK 37. A rota ainda precisa ser comparada com WebRTC e demonstrada entre PC, aparelho e OBS antes da decisão de M1.
 - Progresso rastreável: **7 de 87 tarefas concluídas**. M0: 3/5; M1: 1/7; M2: 2/9; M3: 1/10; M4: 0/6; M5: 0/6; M6: 0/8; M7: 0/6; M8: 0/8; M9: 0/7; M10: 0/8; M11: 0/7.
-- Próximo passo: demonstrar o fluxo sintético PC → Android → OBS e escolher o transporte (M1). O agente Windows agora tem CLI local e uma fonte sintética validada por SRT loopback; completar captura UVC, negociação de formatos, timestamps, áudio e reconexão segue em M2. Depois, concluir o pipeline Android (M3), integrar áudio e reconexão no OBS (M4), adicionar filtros clássicos (M5), efeitos faciais 2D protegidos (M6), IA local opcional (M7), efeitos 3D/avatar (M8), controles da S600L pelo PC (M9), validação de desempenho (M10) e empacotamento/publicação (M11). M9–M10 exigem a webcam real; o restante pode avançar com fonte sintética.
+- Próximo trabalho executável sem a webcam: resolver o handshake SRT PC → telefone com a fonte sintética; confirmar a chegada de quadros no decoder/EGL; provar encode e retorno Android → OBS; depois medir reconexão, latência e escolher transporte/rota de áudio (M1). Em seguida, avançar com captura sintética no agente (M2), completar o pipeline Android (M3) e integrar OBS/áudio (M4). Só após esse caminho estável entram filtros (M5), efeitos faciais 2D protegidos (M6), IA opcional (M7), efeitos 3D/avatar (M8), controles da câmera no PC (M9), validação física (M10) e release (M11).
 - Webcam EMEET S600L ainda não disponível. Etapas com equipamento físico ficam pendentes até ela estar disponível; o restante deve avançar com padrões de vídeo sintéticos.
+
+## Caminho crítico imediato
+
+Este roteiro orienta a próxima sessão; os IDs do checklist abaixo continuam sendo a fonte oficial das caixas e não criam tarefas extras.
+
+1. **Fechar M1 no tráfego real.** Diagnosticar a conexão SRT no aparelho com a fonte sintética. A sonda TCP/UDP simples já passou, mas SRT ainda falha. Observar logs de `bind/listen/accept`, caller, modo live, payload e latência nos dois lados; não tratar porta aberta como prova de vídeo.
+2. **Provar entrada e processamento no Android.** Com a sessão visível no telefone, registrar conexão aceita, tamanho/FPS recebidos e quadros processados no EGL. Se a tela permanecer bloqueada, pedir que o usuário a desbloqueie; não contornar o bloqueio do sistema.
+3. **Provar a saída e a cena OBS.** Codificar H.264 no aparelho, enviar a um receptor local e confirmar visualmente a fonte sintética na cena OBS, com resolução/FPS e timestamps registrados.
+4. **Completar os critérios de transporte de M1.** Exercitar reconexão e queda de rede, comparar alternativas com medições, validar uma rota de áudio e fixar versão/licenças/topologia. Só então marcar ARCH-04 e os SPIKEs aplicáveis e encerrar o marco.
+5. **Construir M2–M4 sobre a prova.** Melhorar o agente do PC, concluir o pipeline Android e integrar OBS/áudio. Usar a fonte sintética até a S600L chegar; não chamar esse resultado de validação física da câmera.
+6. **Adicionar recursos em camadas.** Implementar M5 filtros; M6 rastreamento/efeitos 2D fail-closed; M7 IA local opcional; M8 efeitos 3D. Cada camada precisa de bypass/fallback, métricas e evidência no vídeo que chega ao OBS.
+7. **Validar a webcam física e publicar.** Quando a S600L estiver disponível, concluir M9/M10 com ela conectada somente ao PC. Fechar M11 com build limpo, instalação documentada, licenças e publicação reproduzível.
 
 ## Roteiro executivo em ordem
 
@@ -39,6 +54,8 @@ O trabalho deve seguir M1 antes de fixar a arquitetura do agente em M2. M2 e M3 
 4. Não declarar suporte a um modo, controle, efeito ou acelerador sem medição no hardware correspondente. Diferencie captura nativa de upscale.
 5. Imagens, áudio, landmarks e métricas permanecem locais. Não adicionar upload, serviço em nuvem, root, bootloader, firmware ou comandos proprietários desconhecidos.
 6. Não marcar dependências de hardware como concluídas usando mocks. Mock valida o software; validação física continua separada.
+7. Para atualizar o total, contar somente as 87 caixas com IDs em “Marcos e checklist”. Uma caixa muda para `[x]` apenas depois de registrar em `TEST_RESULTS.md` o critério cumprido e a evidência observável; build, instalação, socket aberto ou teste loopback não substituem o fluxo ponta a ponta.
+8. Ao fechar cada marco, revisar suas caixas e contagem, fazer commit e push do plano e das evidências junto com o código validado.
 
 ## Marcos e checklist
 

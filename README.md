@@ -6,7 +6,9 @@ Projeto para usar a EMEET S600L ligada por USB ao PC, enviar o vídeo ao REDMAGI
 
 O plano oficial com 87 tarefas marcáveis está em [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md); a arquitetura está em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). **7/87 tarefas** têm evidência suficiente para serem marcadas como concluídas.
 
-O APK 0.4.0 compila, foi instalado no NX809J e a `MainActivity` iniciou. O código já liga a recepção SRT, o decoder Media3, um compositor EGL de identidade e uma fonte Surface do StreamPack para retorno SRT de vídeo. O build e a inicialização do processo passaram; a tela bloqueada impediu inspeção visual, e ainda não foi confirmado nenhum quadro atravessando PC → telefone → OBS. Áudio, reconexão, métricas e processamento além do shader de identidade também não foram validados. A EMEET S600L ainda não está disponível; use a fonte sintética até a validação física. Os números do protótipo Camera2 permanecem apenas como evidência histórica.
+O APK debug 0.5.0 compila e está instalado no NX809J. O código liga a recepção SRT, o decoder Media3, um compositor EGL de identidade e uma fonte Surface do StreamPack para retorno SRT de vídeo. A atividade iniciou e o app abriu o socket de recepção; a tela bloqueada impediu inspeção visual. As sondas TCP/UDP chegaram ao telefone, mas duas tentativas de handshake SRT falharam, inclusive após corrigir a unidade da latência do FFmpeg. Ainda não há quadro confirmado atravessando PC → telefone → OBS. Áudio, reconexão, métricas e processamento além do shader de identidade também não foram validados. A EMEET S600L ainda não está disponível; use a fonte sintética até a validação física. Os números do protótipo Camera2 permanecem apenas como evidência histórica.
+
+O status detalhado é **7/87 tarefas concluídas**. Siga a ordem e marque cada critério somente com evidência no [plano oficial](docs/PROJECT_PLAN.md); consulte os [resultados de teste](docs/TEST_RESULTS.md).
 
 ## Arquitetura-alvo
 

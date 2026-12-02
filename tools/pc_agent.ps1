@@ -14,6 +14,8 @@ param(
     [int]$Height = 720,
     [ValidateRange(1, 60)]
     [int]$Fps = 30,
+    [ValidateRange(1, 5000)]
+    [int]$LatencyMilliseconds = 120,
     [ValidateRange(0, 3600)]
     [int]$RunDurationSeconds = 0
 )
@@ -152,6 +154,7 @@ if ($Mode -eq 'doctor') {
 if (-not $PhoneAddress -or -not (Test-LocalIPv4 $PhoneAddress)) {
     throw 'Pass -PhoneAddress as the REDMAGIC private IPv4 address (or 127.0.0.1 for a local loopback check).'
 }
+$latencyMicroseconds = $LatencyMilliseconds * 1000
 $device = if ($Mode -eq 'camera') { Resolve-DirectShowVideoDevice } else { $null }
 
 $arguments = @('-hide_banner', '-loglevel', 'info', '-fflags', '+nobuffer', '-flags', 'low_delay')
@@ -171,14 +174,14 @@ $arguments += @(
     '-b:v', '1800k', '-maxrate:v', '1800k', '-bufsize:v', '3600k',
     '-profile:v', 'main', '-g', "$Fps", '-bf', '0', '-pix_fmt', 'yuv420p',
     '-flush_packets', '1', '-f', 'mpegts',
-    "srt://${PhoneAddress}:${Port}?mode=caller&latency=120&payload_size=1316&transtype=live"
+    "srt://${PhoneAddress}:${Port}?mode=caller&latency=${latencyMicroseconds}&payload_size=1316&transtype=live"
 )
 if ($RunDurationSeconds -gt 0) {
     $outputUrl = $arguments[-1]
     $arguments = $arguments[0..($arguments.Count - 2)] + @('-t', "$RunDurationSeconds", $outputUrl)
 }
 
-Write-Host "Enviando MPEG-TS/H.264 por SRT para ${PhoneAddress}:${Port} usando $videoEncoder."
+Write-Host "Enviando MPEG-TS/H.264 por SRT para ${PhoneAddress}:${Port} usando $videoEncoder; latencia SRT ${LatencyMilliseconds} ms."
 Write-Host 'No audio e enviado ao telefone; mantenha o audio no PC/OBS conforme a arquitetura atual.'
 Write-Host 'Este agente nao altera o Firewall. Se a conexao for bloqueada, encerre e configure a regra local manualmente.'
 $previousErrorActionPreference = $ErrorActionPreference

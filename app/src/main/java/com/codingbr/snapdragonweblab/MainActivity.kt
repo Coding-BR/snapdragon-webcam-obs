@@ -1,6 +1,7 @@
 package com.codingbr.snapdragonweblab
 
 import android.app.Activity
+import android.content.pm.ApplicationInfo
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -18,6 +19,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.util.Log
 import android.util.Size
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -50,6 +52,7 @@ class MainActivity : Activity() {
     private val outputScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var videoWidth = 0
     private var videoHeight = 0
+    private var debugConnectEndpoint: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -83,21 +86,33 @@ class MainActivity : Activity() {
                         videoWidth = videoSize.width
                         videoHeight = videoSize.height
                         frameBridge.configure(videoSize.width, videoSize.height)
+                        Log.i(TAG, "input_video_size=${videoSize.width}x${videoSize.height}")
                         metrics.text = "Resolução recebida: ${videoSize.width}×${videoSize.height}\nFPS: ainda não medido\nProcessamento/saída OBS: pendentes"
                     }
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
+                    Log.e(TAG, "input_playback_error=${error.errorCodeName}", error)
                     status.text = "Falha ao receber SRT: ${error.errorCodeName}"
                     metrics.text = error.message ?: "Verifique o endereço do PC e a rede local."
                 }
             })
         }
         setContentView(buildScreen())
+        debugConnectEndpoint = if (
+            applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
+            intent.action == ACTION_DEBUG_CONNECT
+        ) intent.getStringExtra(EXTRA_DEBUG_INPUT_ENDPOINT) else null
+        debugConnectEndpoint?.let { endpointField.setText(it) }
         frameBridge.initialize { decoderSurface ->
             runOnUiThread {
                 player?.setVideoSurface(decoderSurface)
-                status.text = "Pronto para receber o vídeo do PC"
+                if (debugConnectEndpoint != null) {
+                    Log.i(TAG, "debug_input_connect_requested")
+                    connect()
+                } else {
+                    status.text = "Pronto para receber o vídeo do PC"
+                }
             }
         }
     }
@@ -421,6 +436,9 @@ class MainActivity : Activity() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     companion object {
+        const val ACTION_DEBUG_CONNECT = "com.codingbr.snapdragonweblab.DEBUG_CONNECT"
+        const val EXTRA_DEBUG_INPUT_ENDPOINT = "debug_input_endpoint"
+        private const val TAG = "SnapdragonWebcam"
         private const val BACKGROUND = 0xFF08121B.toInt()
         private const val CARD = 0xFF111F2A.toInt()
         private const val MUTED = 0xFF9AB8C2.toInt()
