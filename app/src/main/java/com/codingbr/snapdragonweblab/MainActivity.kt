@@ -39,9 +39,11 @@ import io.github.thibaultbee.streampack.core.streamers.single.VideoConfig
 import io.github.thibaultbee.streampack.ext.srt.configuration.mediadescriptor.SrtMediaDescriptor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -57,6 +59,11 @@ class MainActivity : Activity() {
     private lateinit var frameBridge: EglFrameBridge
     private var outputStreamer: VideoOnlySingleStreamer? = null
     private val outputScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val outputMonitorJobs = mutableListOf<Job>()
+    private var outputIsOpen = false
+    private var outputIsStreaming = false
+    private var outputFailure: String? = null
+    private var outputFramesSubmitted = 0L
     private var videoWidth = 0
     private var videoHeight = 0
     private var debugConnectEndpoint: String? = null
@@ -74,8 +81,18 @@ class MainActivity : Activity() {
                     if (this::outputStatus.isInitialized) outputStatus.text = "Compositor EGL: ${error.message}"
                 }
             },
-            onFrameRendered = { count, timestampNs, width, height ->
-                recordDebugSrtEvent("egl_frame_rendered count=$count timestamp_ns=$timestampNs size=${width}x$height")
+            onDecodedFrame = { count, timestampNs, width, height ->
+                recordDebugSrtEvent("decoded_frame_available count=$count timestamp_ns=$timestampNs size=${width}x$height")
+            },
+            onEncoderFrameSubmitted = { count, timestampNs, width, height ->
+                recordDebugSrtEvent("encoder_surface_frame_submitted count=$count timestamp_ns=$timestampNs size=${width}x$height")
+                runOnUiThread {
+                    outputFramesSubmitted = count
+                    outputStreamer?.let(::refreshOutputStatus)
+                }
+            },
+            onPreviewFrameSubmitted = { count, timestampNs, width, height ->
+                recordDebugSrtEvent("preview_surface_frame_submitted count=$count timestamp_ns=$timestampNs size=${width}x$height")
             },
         )
         player = ExoPlayer.Builder(this).build().also { exoPlayer ->
@@ -140,6 +157,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         val activeStreamer = outputStreamer
         outputStreamer = null
+        clearOutputMonitors()
         player?.release()
         player = null
         outputScope.launch {
@@ -229,7 +247,7 @@ class MainActivity : Activity() {
         val outputCard = card()
         outputCard.addView(label("RETORNO DE VÍDEO PARA O OBS", 11f, MUTED, bold = true), matchWrap())
         outputEndpointField = EditText(this).apply {
-            hint = "srt://IP_LOCAL:9998?mode=listener&latency=120000&payload_size=1316&transtype=live&messageapi=1"
+            hint = "srt://IP_LOCAL:9998?mode=caller&latency=120000&payload_size=1316&transtype=live&messageapi=1"
             setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setTextColor(Color.WHITE)
@@ -432,6 +450,9 @@ class MainActivity : Activity() {
 
     private fun safeDiagnostic(value: String?): String = value.orEmpty()
         .replace(Regex("\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b"), "<ip>")
+        .replace(Regex("(?i)(passphrase|streamid|token|secret)=([^&\\s]+)")) { match ->
+            "${match.groupValues[1]}=<redacted>"
+        }
         .replace(Regex("\\s+"), " ")
         .take(240)
 
@@ -450,11 +471,16 @@ class MainActivity : Activity() {
         }
 
         outputScope.launch {
+            clearOutputMonitors()
             outputStreamer?.let { previous ->
                 runCatching { previous.stopStream() }
                 runCatching { previous.release() }
             }
             outputStreamer = null
+            outputIsOpen = false
+            outputIsStreaming = false
+            outputFailure = null
+            outputFramesSubmitted = 0L
             outputStatus.text = "Abrindo encoder e conexão SRT caller…"
             try {
                 val streamer = VideoOnlySingleStreamer(
@@ -463,6 +489,7 @@ class MainActivity : Activity() {
                     defaultRotation = Surface.ROTATION_0,
                 )
                 outputStreamer = streamer
+                observeOutput(streamer)
                 streamer.setVideoConfig(
                     VideoConfig(
                         startBitrate = 1_500_000,
@@ -471,18 +498,74 @@ class MainActivity : Activity() {
                     ),
                 )
                 streamer.startStream(SrtMediaDescriptor(raw))
-                outputStatus.text = "Enviando vídeo por SRT caller para $host:${uri.port} · áudio mantido no PC"
+                recordDebugSrtEvent("output_start_returned")
+                refreshOutputStatus(streamer)
             } catch (error: Exception) {
+                val detail = "${error.javaClass.simpleName}: ${safeDiagnostic(error.message)}"
+                recordDebugSrtEvent("output_start_failed detail=$detail")
+                clearOutputMonitors()
                 outputStreamer?.let { runCatching { it.release() } }
                 outputStreamer = null
-                outputStatus.text = "Falha ao iniciar saída SRT: ${error.message ?: error.javaClass.simpleName}"
+                outputFailure = detail
+                outputStatus.text = "Falha ao iniciar saída SRT: $detail"
             }
         }
+    }
+
+    private fun observeOutput(streamer: VideoOnlySingleStreamer) {
+        outputMonitorJobs += outputScope.launch {
+            streamer.isOpenFlow.collect { isOpen ->
+                if (outputStreamer !== streamer) return@collect
+                outputIsOpen = isOpen
+                recordDebugSrtEvent("output_open value=$isOpen")
+                refreshOutputStatus(streamer)
+            }
+        }
+        outputMonitorJobs += outputScope.launch {
+            streamer.isStreamingFlow.collect { isStreaming ->
+                if (outputStreamer !== streamer) return@collect
+                outputIsStreaming = isStreaming
+                recordDebugSrtEvent("output_streaming value=$isStreaming")
+                refreshOutputStatus(streamer)
+            }
+        }
+        outputMonitorJobs += outputScope.launch {
+            streamer.throwableFlow.collect { error ->
+                if (outputStreamer !== streamer) return@collect
+                if (error != null) {
+                    outputFailure = "${error.javaClass.simpleName}: ${safeDiagnostic(error.message)}"
+                    recordDebugSrtEvent("output_async_error detail=$outputFailure")
+                    refreshOutputStatus(streamer)
+                }
+            }
+        }
+    }
+
+    private fun refreshOutputStatus(streamer: VideoOnlySingleStreamer) {
+        if (outputStreamer !== streamer || !this::outputStatus.isInitialized) return
+        outputStatus.text = when {
+            outputFailure != null -> "Falha na saída SRT: $outputFailure"
+            outputIsOpen && outputIsStreaming && outputFramesSubmitted > 0L ->
+                "Stream ativo · $outputFramesSubmitted quadros submetidos à superfície do encoder · confirme no PC"
+            outputIsOpen && outputIsStreaming -> "SRT ativo · aguardando quadros na superfície do encoder"
+            outputIsOpen -> "Conectado ao receptor do PC · iniciando encoder"
+            else -> "Conectando ao receptor SRT do PC…"
+        }
+    }
+
+    private fun clearOutputMonitors() {
+        outputMonitorJobs.forEach(Job::cancel)
+        outputMonitorJobs.clear()
     }
 
     private fun stopOutput() {
         val active = outputStreamer
         outputStreamer = null
+        clearOutputMonitors()
+        outputIsOpen = false
+        outputIsStreaming = false
+        outputFailure = null
+        outputFramesSubmitted = 0L
         if (active == null) {
             if (this::outputStatus.isInitialized) outputStatus.text = "Parado"
             return

@@ -6,7 +6,7 @@ Projeto para usar a EMEET S600L ligada por USB ao PC, enviar o vídeo ao REDMAGI
 
 O plano oficial com 87 tarefas marcáveis está em [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md); a arquitetura está em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). **7/87 tarefas** têm evidência suficiente para serem marcadas como concluídas.
 
-O APK debug 0.7.0 compila e está instalado no NX809J/API 36. Em 02/12/2026, um envio sintético FFmpeg de 20 s concluiu handshake SRT; o app recebeu pacotes MPEG-TS de 1316 bytes, reportou vídeo 1280×720 e reprodução ativa. A telemetria registrou quadros no `SurfaceTexture` e nenhuma falha EGL/player durante o fluxo. A tela não foi capturada neste reteste, então a imagem visível da prévia permanece sem confirmação. Encode Android, retorno ao OBS, áudio, recuperação de falha e latência ainda não foram validados. A EMEET S600L ainda não está disponível; use a fonte sintética até a validação física. O progresso oficial permanece **7/87 tarefas**; veja [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md).
+O APK debug 0.8.0 compila e está instalado no NX809J/API 36. Em 02/12/2026, um envio sintético FFmpeg de 20 s concluiu handshake SRT; o app recebeu pacotes MPEG-TS de 1316 bytes, reportou vídeo 1280×720 e reprodução ativa. A telemetria registrou quadros no `SurfaceTexture` e nenhuma falha EGL/player durante o fluxo. A tela não foi capturada nesse ensaio, então a imagem visível da prévia permanece sem confirmação. O 0.8.0 acrescenta estados e erros de saída do StreamPack e conta quadros submetidos à superfície EGL do encoder; o caminho Android → receptor do PC/OBS ainda aguarda teste em execução. Áudio, recuperação de falha e latência também não foram validados. A EMEET S600L ainda não está disponível; use a fonte sintética até a validação física. O progresso oficial permanece **7/87 tarefas**; veja [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md).
 
 O status detalhado é **7/87 tarefas concluídas**. Siga a ordem e marque cada critério somente com evidência no [plano oficial](docs/PROJECT_PLAN.md); consulte os [resultados de teste](docs/TEST_RESULTS.md).
 
@@ -21,7 +21,7 @@ O plano inclui modo sem IA, filtros GPU, perfis, efeitos faciais, proteção con
 
 ## Histórico do protótipo antigo
 
-O protótipo Camera2 foi removido em `AND-01`. O APK não pede a permissão `CAMERA`; contém uma tela de conexão e um receptor SRT experimental. A chegada de pacotes pela rede já foi provada; ainda faltam confirmação de quadros decodificados/renderizados e retorno de vídeo ao OBS.
+O protótipo Camera2 foi removido em `AND-01`. O APK não pede a permissão `CAMERA`; contém uma tela de conexão e um receptor SRT experimental. Handshake, pacotes, `VideoSize` e quadros chegando à ponte `SurfaceTexture` foram observados no NX809J com fonte sintética. A visibilidade da prévia e o retorno de vídeo do telefone ao PC/OBS ainda não foram confirmados em execução.
 
 ## Construção
 

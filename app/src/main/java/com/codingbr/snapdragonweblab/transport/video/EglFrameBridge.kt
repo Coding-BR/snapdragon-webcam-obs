@@ -23,7 +23,9 @@ import kotlin.coroutines.resumeWithException
 /** Bridges MediaCodec's decoder surface to the preview and StreamPack's encoder surface. */
 class EglFrameBridge(
     private val onError: (Throwable) -> Unit,
-    private val onFrameRendered: (Long, Long, Int, Int) -> Unit = { _, _, _, _ -> },
+    private val onDecodedFrame: (Long, Long, Int, Int) -> Unit = { _, _, _, _ -> },
+    private val onEncoderFrameSubmitted: (Long, Long, Int, Int) -> Unit = { _, _, _, _ -> },
+    private val onPreviewFrameSubmitted: (Long, Long, Int, Int) -> Unit = { _, _, _, _ -> },
 ) : SurfaceTexture.OnFrameAvailableListener {
     private val renderThread = HandlerThread("snapdragon-frame-bridge").apply { start() }
     private val handler = Handler(renderThread.looper)
@@ -49,7 +51,9 @@ class EglFrameBridge(
     private var positionLocation = -1
     private var textureLocation = -1
     private var matrixLocation = -1
-    private var renderedFrameCount = 0L
+    private var decodedFrameCount = 0L
+    private var encoderFrameSubmittedCount = 0L
+    private var previewFrameSubmittedCount = 0L
 
     fun initialize(onReady: (Surface) -> Unit) {
         handler.post {
@@ -78,6 +82,7 @@ class EglFrameBridge(
         handler.post {
             destroyTarget(previewTarget)
             previewTarget = null
+            previewFrameSubmittedCount = 0L
             if (surface == null || !surface.isValid) {
                 pendingPreview = null
             } else {
@@ -98,6 +103,7 @@ class EglFrameBridge(
     suspend fun setEncoderSurface(surface: Surface?) {
         onRenderThread {
             destroyTarget(encoderTarget)
+            encoderFrameSubmittedCount = 0L
             encoderTarget = if (surface != null && surface.isValid) {
                 createTarget(surface, frameWidth, frameHeight, presentationTimeEnabled = true)
             } else {
@@ -112,10 +118,10 @@ class EglFrameBridge(
             surfaceTexture.updateTexImage()
             surfaceTexture.getTransformMatrix(textureMatrix)
             val timestampNs = surfaceTexture.timestamp
-            renderedFrameCount++
-            if (renderedFrameCount == 1L || renderedFrameCount % 60L == 0L) {
-                Log.i(TAG, "decoded_frames=$renderedFrameCount timestamp_ns=$timestampNs size=${frameWidth}x$frameHeight")
-                onFrameRendered(renderedFrameCount, timestampNs, frameWidth, frameHeight)
+            decodedFrameCount++
+            if (decodedFrameCount == 1L || decodedFrameCount % 60L == 0L) {
+                Log.i(TAG, "decoded_frames=$decodedFrameCount timestamp_ns=$timestampNs size=${frameWidth}x$frameHeight")
+                onDecodedFrame(decodedFrameCount, timestampNs, frameWidth, frameHeight)
             }
             drawTarget(encoderTarget, timestampNs)
             drawTarget(previewTarget, timestampNs)
@@ -273,6 +279,17 @@ class EglFrameBridge(
             }
         }
         check(EGL14.eglSwapBuffers(display, target.eglSurface)) { "Could not submit video frame" }
+        if (target.presentationTimeEnabled) {
+            encoderFrameSubmittedCount++
+            if (encoderFrameSubmittedCount == 1L || encoderFrameSubmittedCount % 60L == 0L) {
+                onEncoderFrameSubmitted(encoderFrameSubmittedCount, timestampNs, target.width, target.height)
+            }
+        } else {
+            previewFrameSubmittedCount++
+            if (previewFrameSubmittedCount == 1L || previewFrameSubmittedCount % 60L == 0L) {
+                onPreviewFrameSubmitted(previewFrameSubmittedCount, timestampNs, target.width, target.height)
+            }
+        }
     }
 
     private fun createProgram() {
