@@ -6,6 +6,8 @@ import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Bundle
 import android.util.Log
 import android.text.InputType
@@ -72,6 +74,10 @@ class MainActivity : Activity() {
     private var debugConnectEndpoint: String? = null
     private var debugOutputEndpoint: String? = null
     private var debugOutputAutoStarted = false
+    private val reconnectHandler = Handler(Looper.getMainLooper())
+    private var inputReconnectRunnable: Runnable? = null
+    private var inputConnectionRequested = false
+    private var inputReconnectAttempts = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -116,14 +122,23 @@ class MainActivity : Activity() {
                     status.text = when (playbackState) {
                         Player.STATE_BUFFERING -> "Abrindo ou aguardando o fluxo SRT…"
                         Player.STATE_READY -> if (exoPlayer.isPlaying) "Recebendo vídeo do PC" else "Conectado; aguardando reprodução"
-                        Player.STATE_ENDED -> "O fluxo do PC foi encerrado"
+                        Player.STATE_ENDED -> if (inputConnectionRequested) {
+                            "Fluxo do PC encerrado · preparando reconexão"
+                        } else {
+                            "O fluxo do PC foi encerrado"
+                        }
                         else -> "Desconectado"
+                    }
+                    if (playbackState == Player.STATE_ENDED && inputConnectionRequested) {
+                        scheduleInputReconnect("stream_ended")
                     }
                 }
 
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     recordDebugSrtEvent("player_is_playing value=$isPlaying")
                     if (isPlaying) {
+                        inputReconnectAttempts = 0
+                        cancelInputReconnect()
                         status.text = "Recebendo vídeo do PC"
                         maybeStartDebugOutput()
                     }
@@ -144,8 +159,11 @@ class MainActivity : Activity() {
                 override fun onPlayerError(error: PlaybackException) {
                     recordDebugSrtEvent("player_error code=${error.errorCodeName} detail=${safeDiagnostic(error.message)}")
                     Log.e(TAG, "input_playback_error=${error.errorCodeName}", error)
-                    status.text = "Falha ao receber SRT: ${error.errorCodeName}"
-                    metrics.text = error.message ?: "Verifique o endereço do PC e a rede local."
+                    if (inputConnectionRequested) {
+                        status.text = "Falha ao receber SRT: ${error.errorCodeName}"
+                        metrics.text = error.message ?: "Verifique o endereço do PC e a rede local."
+                        scheduleInputReconnect("player_error_${error.errorCodeName}")
+                    }
                 }
             })
         }
@@ -177,6 +195,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        inputConnectionRequested = false
+        cancelInputReconnect()
         val activeStreamer = outputStreamer
         outputStreamer = null
         clearOutputMonitors()
@@ -370,25 +390,41 @@ class MainActivity : Activity() {
     }
 
     private fun connect() {
+        inputConnectionRequested = true
+        inputReconnectAttempts = 0
+        cancelInputReconnect()
+        startInputConnection(isRetry = false)
+    }
+
+    private fun startInputConnection(isRetry: Boolean) {
         val raw = endpointField.text.toString().trim()
         val uri = Uri.parse(raw)
         val host = uri.host?.lowercase().orEmpty()
         if (uri.scheme != "srt" || uri.port !in 1..65535 || !isLocalHost(host)) {
             status.text = "Informe um endereço SRT privado do PC ou do telefone"
+            inputConnectionRequested = false
+            cancelInputReconnect()
             return
         }
         val mode = uri.getQueryParameter("mode")?.lowercase() ?: "caller"
         if (mode != "caller" && mode != "listener") {
             status.text = "Use mode=caller ou mode=listener"
+            inputConnectionRequested = false
+            cancelInputReconnect()
             return
         }
         val decoderSurface = frameBridge.decoderSurface
         if (decoderSurface == null) {
             status.text = "Preparando o compositor de vídeo; tente novamente em instantes"
+            if (!isRetry) inputConnectionRequested = false
             return
         }
         val activePlayer = player ?: return
-        status.text = if (mode == "listener") "Abrindo listener local…" else "Conectando ao PC…"
+        status.text = when {
+            isRetry -> "Reconectando ao fluxo do PC…"
+            mode == "listener" -> "Abrindo listener local…"
+            else -> "Conectando ao PC…"
+        }
         inputFps = 0.0
         frameBridge.resetFpsWindow()
         metrics.text = if (mode == "listener") {
@@ -408,10 +444,14 @@ class MainActivity : Activity() {
         } catch (error: Exception) {
             status.text = "Não foi possível iniciar a conexão"
             metrics.text = error.message ?: error.javaClass.simpleName
+            if (inputConnectionRequested) scheduleInputReconnect("connect_exception")
         }
     }
 
     private fun disconnect() {
+        inputConnectionRequested = false
+        inputReconnectAttempts = 0
+        cancelInputReconnect()
         player?.apply {
             stop()
             clearMediaItems()
@@ -423,6 +463,33 @@ class MainActivity : Activity() {
         videoWidth = 0
         videoHeight = 0
         updateInputMetrics()
+    }
+
+    private fun scheduleInputReconnect(reason: String) {
+        if (!inputConnectionRequested || inputReconnectRunnable != null) return
+        if (inputReconnectAttempts >= INPUT_RECONNECT_DELAYS_MS.size) {
+            inputConnectionRequested = false
+            status.text = "Reconexão automática esgotada · toque Conectar para tentar novamente"
+            recordDebugSrtEvent("input_reconnect_exhausted reason=$reason")
+            return
+        }
+
+        val attempt = inputReconnectAttempts + 1
+        val delayMs = INPUT_RECONNECT_DELAYS_MS[inputReconnectAttempts]
+        inputReconnectAttempts = attempt
+        recordDebugSrtEvent("input_reconnect_scheduled attempt=$attempt delay_ms=$delayMs reason=$reason")
+        status.text = "Conexão interrompida · tentativa $attempt/${INPUT_RECONNECT_DELAYS_MS.size} em ${delayMs / 1000}s"
+        val retry = Runnable {
+            inputReconnectRunnable = null
+            if (inputConnectionRequested) startInputConnection(isRetry = true)
+        }
+        inputReconnectRunnable = retry
+        reconnectHandler.postDelayed(retry, delayMs)
+    }
+
+    private fun cancelInputReconnect() {
+        inputReconnectRunnable?.let(reconnectHandler::removeCallbacks)
+        inputReconnectRunnable = null
     }
 
     private fun updateInputMetrics() {
@@ -708,6 +775,7 @@ class MainActivity : Activity() {
         const val EXTRA_DEBUG_OUTPUT_ENDPOINT = "debug_output_endpoint"
         private const val TAG = "SnapdragonWebcam"
         private const val MAX_DIAGNOSTICS_BYTES = 64 * 1024L
+        private val INPUT_RECONNECT_DELAYS_MS = longArrayOf(1_000L, 2_000L, 4_000L, 8_000L, 15_000L)
         private val DEBUG_LOG_LOCK = Any()
         private const val BACKGROUND = 0xFF08121B.toInt()
         private const val CARD = 0xFF111F2A.toInt()
