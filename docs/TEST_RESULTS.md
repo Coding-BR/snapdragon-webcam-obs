@@ -48,5 +48,13 @@ Data: 2026-12-02
 
 - **Fonte** — Adicionado `tools/synthetic_srt_source.ps1`: `testsrc2` com contador de quadros, tom senoidal de 997 Hz, saída H.264/AAC em MPEG-TS, endereço de bind RFC1918/loopback validado. Ele abre listener SRT para o modo caller do Android e não altera o firewall.
 - **Ensaio local** — FFmpeg n9.0.2-39-g7adfbe40dc (build Win64 LGPL), 640×360 a 30 FPS, 5 s. `ffprobe` contou 150 quadros H.264 Main a 30/1 e AAC-LC estéreo a 48 kHz; o clip foi decodificado integralmente. SHA-256 do artefato temporário: `E8D42CAEFB3EBFFE8DE5EF040CE4DFAF601A2D2741797A21E3FD4B670C8F9871`.
-- **SRT loopback** — O script abriu listener em 127.0.0.1:19998; dois clientes FFmpeg caller conectaram em sequência, decodificaram H.264 640×360/30 e AAC 48 kHz estéreo e terminaram com exit code 0. Depois da primeira desconexão, o listener reiniciou automaticamente e aceitou o segundo cliente. O FFmpeg registra I/O error no encerramento remoto e o wrapper reabre a porta; isso foi observado e tratado no utilitário.
+- **SRT loopback** — O script abriu listener em 127.0.0.1:19998; dois clientes FFmpeg caller conectaram em sequência, decodificaram H.264 640×360/30 e AAC 48 kHz estéreo e terminaram com exit code 0. Depois da primeira desconexão, o listener reiniciou automaticamente e aceitou o segundo cliente. Em um ensaio separado, o gerador caller conectou a um listener FFmpeg local; o receptor terminou com exit code 0 após decodificar os dois fluxos. O transmissor registra I/O error quando o receptor encerra, e seu wrapper reabre a conexão.
 - **Limite da evidência** — O artefato e o loopback validam geração/codificação e SRT local no PC, não a travessia Wi-Fi/Ethernet, o decoder Android ou a saída OBS. O fluxo pelo NX809J continua pendente em SPIKE-02 a SPIKE-07.
+
+## AND-03 — SRT caller/listener no Android — 2026-12-02
+
+- **Implementação** — `SrtDataSource` agora aceita uma conexão caller ou abre um listener SRT de um cliente via `srtdroid` 1.9.5. A tela valida URLs locais e indica o papel selecionado. O gerador sintético do PC também pode atuar como caller para o IP local do telefone.
+- **Build** — `:app:assembleDebug` concluiu com Android SDK 36. O protocolo ainda não foi selecionado; os dois papéis são candidatos para M1.
+- **Instalação** — APK 0.3.0 (`versionCode=3`) instalado no NX809J/API 36 com `adb install -r` (`Success`). `MainActivity` foi iniciada e consta como resumed; o foco continua no bloqueio do sistema (`NotificationShade`, `mDreamingLockscreen=true`). SHA-256: `2DCDE045CE5DA362FA062DAEF6F92DDD0835678481B469D87FF8DBE8B06FE113`.
+- **Manifesto** — Inclui `INTERNET`; não inclui `CAMERA`, hardware de câmera nem `ACCESS_LOCAL_NETWORK`.
+- **Limite da evidência** — A API compila e instala, mas não há teste SRT real no NX809J, inspeção visual dos botões, decodificação pelo Media3 no aparelho ou retorno ao OBS. AND-02 e AND-03 permanecem pendentes.

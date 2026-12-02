@@ -35,9 +35,17 @@ O build atual valida a compilação e o manifesto sem câmera; não valida ainda
 
 Para gerar vídeo de teste sem conectar a webcam, execute `tools/synthetic_srt_source.ps1`. Ele cria um padrão de movimento com contador de quadros e áudio de tom, codifica H.264/AAC e abre um listener SRT local. O script exige FFmpeg com `libopenh264`, `drawtext` e SRT.
 
+O modo padrão abre um listener no PC; no telefone use `srt://IPV4_PRIVADO_DO_PC:9998?mode=caller&latency=120&payload_size=1316`:
+
 ```powershell
 # substitua pelo IPv4 privado da interface do PC que alcança o telefone
 .\tools\synthetic_srt_source.ps1 -BindAddress 'IPV4_PRIVADO_DO_PC'
 ```
 
-Informe ao telefone o endereço `srt://IP_DO_PC:9998?mode=caller&latency=120&payload_size=1316`. O script não altera regras do firewall. Veja o progresso e as evidências em `docs/PROJECT_PLAN.md` e `docs/TEST_RESULTS.md`.
+Para testar o telefone como listener, coloque no app `srt://IPV4_DO_TELEFONE:9998?mode=listener&latency=120&payload_size=1316` e inicie o PC como caller:
+
+```powershell
+.\tools\synthetic_srt_source.ps1 -Mode caller -DestinationAddress 'IPV4_DO_TELEFONE'
+```
+
+PC e telefone precisam estar na mesma rede local. O script não altera regras do firewall. Veja o progresso e as evidências em `docs/PROJECT_PLAN.md` e `docs/TEST_RESULTS.md`.

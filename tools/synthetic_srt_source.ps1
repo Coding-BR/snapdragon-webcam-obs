@@ -1,7 +1,10 @@
 [CmdletBinding()]
 param(
+    [ValidateSet('listener', 'caller')]
+    [string]$Mode = 'listener',
     [string]$FfmpegPath,
     [string]$BindAddress,
+    [string]$DestinationAddress,
     [ValidateRange(1, 65535)]
     [int]$Port = 9998,
     [ValidateRange(160, 3840)]
@@ -42,28 +45,36 @@ function Test-LocalIPv4([string]$Address) {
         ($octets[0] -eq 192 -and $octets[1] -eq 168)
 }
 
-if (-not $BindAddress) {
-    $candidates = @(
-        Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop |
-            Where-Object { Test-LocalIPv4 $_.IPAddress } |
-            Select-Object -ExpandProperty IPAddress -Unique
-    )
-    if ($candidates.Count -ne 1) {
-        $found = if ($candidates.Count) { $candidates -join ', ' } else { 'none' }
-        throw "Could not choose one local IPv4 address ($found). Pass -BindAddress explicitly."
+if ($Mode -eq 'listener') {
+    if (-not $BindAddress) {
+        $candidates = @(
+            Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop |
+                Where-Object { Test-LocalIPv4 $_.IPAddress } |
+                Select-Object -ExpandProperty IPAddress -Unique
+        )
+        if ($candidates.Count -ne 1) {
+            $found = if ($candidates.Count) { $candidates -join ', ' } else { 'none' }
+            throw "Could not choose one local IPv4 address ($found). Pass -BindAddress explicitly."
+        }
+        $BindAddress = $candidates[0]
     }
-    $BindAddress = $candidates[0]
-}
 
-if (-not (Test-LocalIPv4 $BindAddress)) {
-    throw 'BindAddress must be a loopback or RFC1918 IPv4 address.'
+    if (-not (Test-LocalIPv4 $BindAddress)) {
+        throw 'BindAddress must be a loopback or RFC1918 IPv4 address.'
+    }
+    $endpoint = "srt://${BindAddress}:${Port}?mode=listener&latency=120&payload_size=1316"
+    Write-Host "Synthetic SRT listener: $endpoint"
+    Write-Host "Enter this on the phone: srt://${BindAddress}:${Port}?mode=caller&latency=120&payload_size=1316"
+} else {
+    if (-not (Test-LocalIPv4 $DestinationAddress)) {
+        throw 'For caller mode, DestinationAddress must be the phone RFC1918 IPv4 address.'
+    }
+    $endpoint = "srt://${DestinationAddress}:${Port}?mode=caller&latency=120&payload_size=1316"
+    Write-Host "Synthetic SRT caller: $endpoint"
+    Write-Host 'Set the phone receiver to listener mode on the destination address and port.'
 }
 
 $filter = "drawtext=fontfile='C\:/Windows/Fonts/arial.ttf':text='NX809J M1 frame %{n}':fontcolor=white:fontsize=38:box=1:boxcolor=black@0.65:x=32:y=32"
-$endpoint = "srt://${BindAddress}:${Port}?mode=listener&latency=120&payload_size=1316"
-
-Write-Host "Synthetic SRT listener: $endpoint"
-Write-Host "Enter this on the phone: srt://${BindAddress}:${Port}?mode=caller&latency=120&payload_size=1316"
 Write-Host 'This script does not change Windows Firewall rules.'
 
 $arguments = @(

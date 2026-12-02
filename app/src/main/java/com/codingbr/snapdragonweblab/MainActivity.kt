@@ -41,7 +41,7 @@ class MainActivity : Activity() {
             exoPlayer.addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     status.text = when (playbackState) {
-                        Player.STATE_BUFFERING -> "Conectando ao agente do PC…"
+                        Player.STATE_BUFFERING -> "Abrindo ou aguardando o fluxo SRT…"
                         Player.STATE_READY -> if (exoPlayer.isPlaying) "Recebendo vídeo do PC" else "Conectado; aguardando reprodução"
                         Player.STATE_ENDED -> "O fluxo do PC foi encerrado"
                         else -> "Desconectado"
@@ -113,9 +113,9 @@ class MainActivity : Activity() {
         }, matchWrap())
 
         val connectionCard = card()
-        connectionCard.addView(label("ENTRADA DO PC", 11f, MUTED, bold = true), matchWrap())
+        connectionCard.addView(label("TRANSPORTE PC ↔ TELEFONE", 11f, MUTED, bold = true), matchWrap())
         endpointField = EditText(this).apply {
-            hint = "srt://IP_DO_PC:9998?mode=caller"
+            hint = "srt://IP_LOCAL:9998?mode=listener"
             setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setTextColor(Color.WHITE)
@@ -164,7 +164,7 @@ class MainActivity : Activity() {
         content.addView(metricsCard, matchWrap().apply { bottomMargin = dp(12) })
 
         content.addView(label(
-            "A webcam conecta ao PC. O telefone recebe o fluxo pela rede local; não usa a câmera interna nem a porta USB para a webcam. A composição e o retorno ao OBS ainda estão em implementação.",
+            "A webcam conecta ao PC. O telefone recebe o fluxo pela rede local; não usa a câmera interna nem a porta USB para a webcam. Teste mode=listener no telefone com o PC em caller para evitar listener no Windows. A composição e o retorno ao OBS ainda estão em implementação.",
             12f,
             MUTED,
         ), matchWrap())
@@ -180,12 +180,21 @@ class MainActivity : Activity() {
         val uri = Uri.parse(raw)
         val host = uri.host?.lowercase().orEmpty()
         if (uri.scheme != "srt" || uri.port !in 1..65535 || !isLocalHost(host)) {
-            status.text = "Informe um endereço SRT do PC dentro da rede local"
+            status.text = "Informe um endereço SRT privado do PC ou do telefone"
+            return
+        }
+        val mode = uri.getQueryParameter("mode")?.lowercase() ?: "caller"
+        if (mode != "caller" && mode != "listener") {
+            status.text = "Use mode=caller ou mode=listener"
             return
         }
         val activePlayer = player ?: return
-        status.text = "Conectando ao PC…"
-        metrics.text = "Receiver SRT • aguardando MPEG-TS"
+        status.text = if (mode == "listener") "Abrindo listener local…" else "Conectando ao PC…"
+        metrics.text = if (mode == "listener") {
+            "PC caller → $host:${uri.port} • aguardando MPEG-TS"
+        } else {
+            "Android caller → $host:${uri.port} • aguardando MPEG-TS"
+        }
         try {
             activePlayer.stop()
             val source = ProgressiveMediaSource.Factory(SrtDataSource.Factory())

@@ -22,14 +22,16 @@ import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DataSource
 import io.github.thibaultbee.srtdroid.core.enums.Transtype
+import io.github.thibaultbee.srtdroid.core.extensions.bind
 import io.github.thibaultbee.srtdroid.core.extensions.connect
 import io.github.thibaultbee.srtdroid.core.models.SrtSocket
 import io.github.thibaultbee.srtdroid.core.models.SrtUrl
 import java.io.IOException
 
-/** Reads MPEG-TS packets from a live SRT caller connection. */
+/** Reads MPEG-TS packets from a live SRT caller or single-client listener. */
 class SrtDataSource : BaseDataSource(true) {
     private var socket: SrtSocket? = null
+    private var listenerSocket: SrtSocket? = null
     private var uri: Uri? = null
     private var packet = ByteArray(0)
     private var packetOffset = 0
@@ -45,18 +47,27 @@ class SrtDataSource : BaseDataSource(true) {
             require(srtUrl.payloadSize == null || srtUrl.payloadSize == TS_PAYLOAD_SIZE) {
                 "SRT MPEG-TS payload size must be $TS_PAYLOAD_SIZE bytes"
             }
-            require(srtUrl.mode == null || srtUrl.mode == SrtUrl.Mode.CALLER) {
-                "The Android receiver connects as an SRT caller"
+            require(srtUrl.mode == null || srtUrl.mode in setOf(SrtUrl.Mode.CALLER, SrtUrl.Mode.LISTENER)) {
+                "Only SRT caller and listener modes are supported"
             }
 
-            socket = SrtSocket().apply { connect(srtUrl) }
+            when (srtUrl.mode ?: SrtUrl.Mode.CALLER) {
+                SrtUrl.Mode.CALLER -> socket = SrtSocket().apply { connect(srtUrl) }
+                SrtUrl.Mode.LISTENER -> {
+                    val server = SrtSocket()
+                    listenerSocket = server
+                    server.bind(srtUrl)
+                    server.listen(1)
+                    socket = server.accept().first
+                }
+                SrtUrl.Mode.RENDEZ_VOUS -> error("Rendezvous mode is not supported")
+            }
             uri = Uri.parse(srtUrl.srtUri.toString())
             opened = true
             transferStarted(dataSpec)
             return C.LENGTH_UNSET.toLong()
         } catch (error: Exception) {
-            socket?.close()
-            socket = null
+            closeSockets()
             throw IOException("Could not open SRT stream", error)
         }
     }
@@ -85,17 +96,27 @@ class SrtDataSource : BaseDataSource(true) {
     override fun getUri(): Uri? = uri
 
     override fun close() {
-        val activeSocket = socket
-        socket = null
         packet = ByteArray(0)
         packetOffset = 0
+        closeSockets()
+        if (opened) {
+            opened = false
+            transferEnded()
+        }
+    }
+
+    private fun closeSockets() {
+        val activeSocket = socket
+        val activeListener = listenerSocket
+        socket = null
+        listenerSocket = null
         try {
             activeSocket?.close()
-        } finally {
-            if (opened) {
-                opened = false
-                transferEnded()
-            }
+        } catch (_: Exception) {
+        }
+        try {
+            activeListener?.close()
+        } catch (_: Exception) {
         }
     }
 

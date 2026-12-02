@@ -19,14 +19,16 @@ A webcam externa conecta somente ao PC. O agente Windows enumera e captura a câ
 | Onde ocorre o processamento | Confirmado | REDMAGIC recebe dados do PC e processa localmente. |
 | Privacidade | Confirmado | Fluxo local; sem upload para nuvem como requisito de execução. |
 | Captura no Windows | Candidato | Media Foundation/Source Reader oferece enumeração e amostras de dispositivos UVC; validar modos e controles da S600L. |
-| Entrada de vídeo no Android | Em avaliação | Provar WebRTC versus receber MPEG-TS/SRT e verificar latência e acesso ao quadro para GPU. |
+| Entrada de vídeo no Android | Em avaliação | Comparar WebRTC e MPEG-TS/SRT. O receptor provisório agora compila nos modos SRT caller e listener; nenhum deles foi validado no telefone. |
 | Saída Android → OBS | Em avaliação | SRT é candidato: OBS documenta entrada MPEG-TS como Media Source listener/caller conforme o lado. |
 | Áudio | Em avaliação | Preferir áudio UAC capturado pelo PC; provar transporte e sincronismo ou manter áudio no PC com compensação. |
 | Interface Windows | Em aberto | Escolher agente local + interface após a prova de transporte. |
 
 ## Risco de transporte conhecido
 
-Não assumir que SRT é bidirecional no mesmo aplicativo Android. A API `SrtStream` do RootEncoder publica fluxo; a discussão upstream diz que a recepção SRT não é suportada pelo RootEncoder e aponta um player separado como demonstração. Por isso M1 testa recepção antes de fixar biblioteca. O protocolo pode ser diferente nas duas pernas.
+Não assumir que SRT é bidirecional no mesmo aplicativo Android. `srtdroid` expõe socket de baixo nível com `bind/listen/accept`, além de `connect`, `send` e `recv`, então a perna PC → Android pode testar o telefone como listener e o PC como caller. Isso evita abrir um listener SRT no Windows para essa perna, mas ainda não foi testado no aparelho. O código Android e o gerador sintético suportam os dois papéis como candidatos.
+
+A saída Android → OBS permanece aberta. RootEncoder documenta publicação SRT, mas não recepção/listener; um listener de saída Android exigiria validar o transporte e a multiplexação MPEG-TS. Não fixar protocolo de saída antes do teste M1 e da integração OBS.
 
 Hipótese inicial a medir: entrada PC → Android por WebRTC; saída Android → OBS por SRT/MPEG-TS. Alternativa: entrada SRT com receiver Android validado. A decisão precisa incluir latência ponta a ponta, uso de CPU, cópias, áudio, reconexão, dependências e licenças.
 
@@ -55,3 +57,4 @@ O frame que sai do agente deve transportar timestamp monotônico, dimensão, FPS
 - [Guia SRT do OBS](https://obsproject.com/kb/srt-protocol-streaming-guide)
 - [RootEncoder SrtStream](https://github.com/pedroSG94/RootEncoder/blob/master/library/src/main/java/com/pedro/library/srt/SrtStream.kt)
 - [RootEncoder: discussão sobre receiver SRT](https://github.com/pedroSG94/RootEncoder/discussions/1979)
+- [srtdroid: API SRT de baixo nível para Android](https://github.com/ThibaultBee/srtdroid)
