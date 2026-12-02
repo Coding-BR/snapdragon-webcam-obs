@@ -46,6 +46,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -67,6 +68,7 @@ class MainActivity : Activity() {
     private var outputFramesSubmitted = 0L
     private var videoWidth = 0
     private var videoHeight = 0
+    private var inputFps = 0.0
     private var debugConnectEndpoint: String? = null
     private var debugOutputEndpoint: String? = null
     private var debugOutputAutoStarted = false
@@ -86,6 +88,14 @@ class MainActivity : Activity() {
             },
             onDecodedFrame = { count, timestampNs, width, height ->
                 recordDebugSrtEvent("decoded_frame_available count=$count timestamp_ns=$timestampNs size=${width}x$height")
+            },
+            onDecodedFps = { fps, elapsedRealtimeNs ->
+                val fpsText = String.format(Locale.US, "%.1f", fps)
+                recordDebugSrtEvent("decoded_fps=$fpsText elapsed_realtime_ns=$elapsedRealtimeNs")
+                runOnUiThread {
+                    inputFps = fps
+                    updateInputMetrics()
+                }
             },
             onEncoderFrameSubmitted = { count, timestampNs, width, height ->
                 recordDebugSrtEvent("encoder_surface_frame_submitted count=$count timestamp_ns=$timestampNs size=${width}x$height")
@@ -126,7 +136,7 @@ class MainActivity : Activity() {
                         frameBridge.configure(videoSize.width, videoSize.height)
                         recordDebugSrtEvent("input_video_size=${videoSize.width}x${videoSize.height}")
                         Log.i(TAG, "input_video_size=${videoSize.width}x${videoSize.height}")
-                        metrics.text = "Resolução recebida: ${videoSize.width}×${videoSize.height}\nFPS: ainda não medido\nProcessamento/saída OBS: pendentes"
+                        updateInputMetrics()
                         maybeStartDebugOutput()
                     }
                 }
@@ -341,7 +351,7 @@ class MainActivity : Activity() {
 
         val metricsCard = card()
         metricsCard.addView(label("DIAGNÓSTICO", 11f, MUTED, bold = true), matchWrap())
-        metrics = label("Resolução: aguardando primeiro quadro\nFPS: --\nPerdas/latência: ainda não medidos", 13f, Color.WHITE).apply {
+        metrics = label("Resolução: aguardando primeiro quadro\nFPS decodificados: --\nPerdas/latência ponta a ponta: ainda não medidas", 13f, Color.WHITE).apply {
             setPadding(0, dp(10), 0, 0)
         }
         metricsCard.addView(metrics, matchWrap())
@@ -379,6 +389,8 @@ class MainActivity : Activity() {
         }
         val activePlayer = player ?: return
         status.text = if (mode == "listener") "Abrindo listener local…" else "Conectando ao PC…"
+        inputFps = 0.0
+        frameBridge.resetFpsWindow()
         metrics.text = if (mode == "listener") {
             "PC caller → $host:${uri.port} • aguardando MPEG-TS"
         } else {
@@ -386,6 +398,7 @@ class MainActivity : Activity() {
         }
         try {
             activePlayer.stop()
+            activePlayer.clearMediaItems()
             activePlayer.setVideoSurface(decoderSurface)
             val source = ProgressiveMediaSource.Factory(SrtDataSource.Factory(applicationContext))
                 .createMediaSource(MediaItem.fromUri(uri))
@@ -399,12 +412,28 @@ class MainActivity : Activity() {
     }
 
     private fun disconnect() {
-        player?.stop()
+        player?.apply {
+            stop()
+            clearMediaItems()
+        }
         stopOutput()
+        frameBridge.resetFpsWindow()
         status.text = "Desconectado"
-        metrics.text = "Resolução: aguardando primeiro quadro\nFPS: --\nPerdas/latência: ainda não medidos"
+        inputFps = 0.0
         videoWidth = 0
         videoHeight = 0
+        updateInputMetrics()
+    }
+
+    private fun updateInputMetrics() {
+        if (!this::metrics.isInitialized) return
+        val resolution = if (videoWidth > 0 && videoHeight > 0) {
+            "${videoWidth}×${videoHeight}"
+        } else {
+            "aguardando primeiro quadro"
+        }
+        val fps = if (inputFps > 0.0) String.format(Locale.US, "%.1f", inputFps) else "--"
+        metrics.text = "Resolução recebida: $resolution\nFPS decodificados na ponte EGL: $fps\nPerdas/latência ponta a ponta: ainda não medidas"
     }
 
     private fun runSrtLoopbackProbe() {

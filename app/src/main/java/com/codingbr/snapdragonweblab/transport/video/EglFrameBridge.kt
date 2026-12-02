@@ -11,6 +11,7 @@ import android.opengl.GLES11Ext
 import android.opengl.GLES20
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
 import java.nio.ByteBuffer
@@ -24,6 +25,7 @@ import kotlin.coroutines.resumeWithException
 class EglFrameBridge(
     private val onError: (Throwable) -> Unit,
     private val onDecodedFrame: (Long, Long, Int, Int) -> Unit = { _, _, _, _ -> },
+    private val onDecodedFps: (Double, Long) -> Unit = { _, _ -> },
     private val onEncoderFrameSubmitted: (Long, Long, Int, Int) -> Unit = { _, _, _, _ -> },
     private val onPreviewFrameSubmitted: (Long, Long, Int, Int) -> Unit = { _, _, _, _ -> },
 ) : SurfaceTexture.OnFrameAvailableListener {
@@ -52,6 +54,8 @@ class EglFrameBridge(
     private var textureLocation = -1
     private var matrixLocation = -1
     private var decodedFrameCount = 0L
+    private var fpsWindowStartNs = 0L
+    private var fpsWindowFrameCount = 0L
     private var encoderFrameSubmittedCount = 0L
     private var previewFrameSubmittedCount = 0L
 
@@ -118,15 +122,37 @@ class EglFrameBridge(
             surfaceTexture.updateTexImage()
             surfaceTexture.getTransformMatrix(textureMatrix)
             val timestampNs = surfaceTexture.timestamp
+            val observedElapsedNs = SystemClock.elapsedRealtimeNanos()
             decodedFrameCount++
+            if (fpsWindowStartNs == 0L) {
+                fpsWindowStartNs = observedElapsedNs
+                fpsWindowFrameCount = 1L
+            } else {
+                fpsWindowFrameCount++
+                val elapsedNs = observedElapsedNs - fpsWindowStartNs
+                if (elapsedNs >= FPS_SAMPLE_INTERVAL_NS) {
+                    val frameIntervals = (fpsWindowFrameCount - 1L).coerceAtLeast(0L)
+                    val fps = frameIntervals.toDouble() * NANOS_PER_SECOND / elapsedNs.toDouble()
+                    onDecodedFps(fps, observedElapsedNs)
+                    fpsWindowStartNs = observedElapsedNs
+                    fpsWindowFrameCount = 1L
+                }
+            }
             if (decodedFrameCount == 1L || decodedFrameCount % 60L == 0L) {
-                Log.i(TAG, "decoded_frames=$decodedFrameCount timestamp_ns=$timestampNs size=${frameWidth}x$frameHeight")
+                Log.i(TAG, "decoded_frames=$decodedFrameCount timestamp_ns=$timestampNs observed_elapsed_ns=$observedElapsedNs size=${frameWidth}x$frameHeight")
                 onDecodedFrame(decodedFrameCount, timestampNs, frameWidth, frameHeight)
             }
             drawTarget(encoderTarget, timestampNs)
             drawTarget(previewTarget, timestampNs)
         } catch (error: Throwable) {
             onError(error)
+        }
+    }
+
+    fun resetFpsWindow() {
+        handler.post {
+            fpsWindowStartNs = 0L
+            fpsWindowFrameCount = 0L
         }
     }
 
@@ -364,6 +390,8 @@ class EglFrameBridge(
 
     private companion object {
         const val TAG = "FrameBridge"
+        const val FPS_SAMPLE_INTERVAL_NS = 1_000_000_000L
+        const val NANOS_PER_SECOND = 1_000_000_000.0
         const val DEFAULT_WIDTH = 640
         const val DEFAULT_HEIGHT = 360
         const val EGL_RECORDABLE_ANDROID = 0x3142

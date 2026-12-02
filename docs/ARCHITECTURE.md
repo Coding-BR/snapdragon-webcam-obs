@@ -30,6 +30,8 @@ Não assumir que uma conexão SRT é bidirecional no mesmo socket Android. `srtd
 
 A implementação liga `Media3 decoder Surface → SurfaceTexture/OES → EGL/GLES identity pass → Surface do encoder StreamPack → SRT caller`. A prévia visual é outra superfície EGL; o timestamp do decoder é aplicado somente à superfície de encode e os buffers de vértice/textura são reutilizados. A entrada sintética PC → NX809J demonstrou handshake, recepção e quadros chegando à ponte `SurfaceTexture`; o retorno SRT também foi recebido e gravado pelo OBS durante a fonte sintética de 18 s. A imagem visível da prévia, timestamps de ponta a ponta, recuperação e sincronismo de áudio continuam pendentes. StreamPack aceita fontes Surface; RootEncoder não oferece recepção SRT/listener segundo seu mantenedor e não é candidato para a entrada Android.
 
+O Android 0.8.6 calcula a taxa de quadros decodificados em janelas de 1 s usando `SystemClock.elapsedRealtimeNanos()` na ponte EGL e a mostra na tela/diagnóstico local. Essa taxa mede quadros que chegam à ponte, não latência ponta a ponta nem perdas de rede. Ao parar/reconectar, o app limpa a playlist Media3 para liberar a fonte SRT; a recuperação desse caminho ainda precisa de ensaio no aparelho.
+
 Hipótese de implementação a medir: SRT/MPEG-TS nas duas pernas. WebRTC continua como alternativa para comparação, não como decisão descartada. A decisão precisa incluir latência ponta a ponta, uso de CPU, cópias, áudio, reconexão, dependências e licenças.
 
 ## Comparativo de transporte (medições pendentes)
