@@ -8,8 +8,8 @@ Este é o checklist oficial do projeto. Ele combina os requisitos aproveitáveis
 - Protótipo Camera2 anterior: compilado e instalado como experimento, mas obsoleto para o fluxo acordado. Não conta como captura, processamento ou transmissão do MVP.
 - Código Android 0.4.0: receptor SRT via `srtdroid 1.10.1`, decoder Media3 em `SurfaceTexture`, compositor EGL/GLES de identidade, prévia e fonte Surface customizada para encoder/saída SRT de vídeo pelo StreamPack `3.2.1`. `assembleDebug` passou; o APK foi instalado e `MainActivity` iniciou no NX809J. PC e telefone estão na mesma rede e o telefone respondeu a ping; nenhum fluxo SRT foi enviado ao app porque a tela continua bloqueada. AND-02/03/06/07/08 e SPIKE-03/04/05 seguem desmarcados.
 - Transporte candidato: entrada SRT com modos caller/listener e saída SRT/MPEG-TS como caller. Dependências alinhadas a AGP 9.2.1/Kotlin 2.4.10/SDK 37. A rota ainda precisa ser comparada com WebRTC e demonstrada entre PC, aparelho e OBS antes da decisão de M1.
-- Progresso rastreável: **5 de 87 tarefas concluídas**. M0: 3/5; M1: 1/7; M2: 0/9; M3: 1/10; M4: 0/6; M5: 0/6; M6: 0/8; M7: 0/6; M8: 0/8; M9: 0/7; M10: 0/8; M11: 0/7.
-- Próximo passo: demonstrar fluxo sintético PC → Android → OBS e escolher o transporte (M1). Em seguida, concluir o agente Windows e o pipeline Android (M2–M3), integrar áudio e reconexão no OBS (M4), adicionar filtros clássicos (M5), efeitos faciais 2D protegidos (M6), IA local opcional (M7), efeitos 3D/avatar (M8), controles da S600L pelo PC (M9), validação de desempenho (M10) e empacotamento/publicação (M11). M9–M10 exigem a webcam real; o restante pode avançar com fonte sintética.
+- Progresso rastreável: **7 de 87 tarefas concluídas**. M0: 3/5; M1: 1/7; M2: 2/9; M3: 1/10; M4: 0/6; M5: 0/6; M6: 0/8; M7: 0/6; M8: 0/8; M9: 0/7; M10: 0/8; M11: 0/7.
+- Próximo passo: demonstrar o fluxo sintético PC → Android → OBS e escolher o transporte (M1). O agente Windows agora tem CLI local e uma fonte sintética validada por SRT loopback; completar captura UVC, negociação de formatos, timestamps, áudio e reconexão segue em M2. Depois, concluir o pipeline Android (M3), integrar áudio e reconexão no OBS (M4), adicionar filtros clássicos (M5), efeitos faciais 2D protegidos (M6), IA local opcional (M7), efeitos 3D/avatar (M8), controles da S600L pelo PC (M9), validação de desempenho (M10) e empacotamento/publicação (M11). M9–M10 exigem a webcam real; o restante pode avançar com fonte sintética.
 - Webcam EMEET S600L ainda não disponível. Etapas com equipamento físico ficam pendentes até ela estar disponível; o restante deve avançar com padrões de vídeo sintéticos.
 
 ## Roteiro executivo em ordem
@@ -18,7 +18,7 @@ Este é o checklist oficial do projeto. Ele combina os requisitos aproveitáveis
 | --- | --- | --- |
 | M0 — Requisitos e arquitetura | Parcial (3/5) | Transporte decidido e requisitos do MVP fechados. |
 | M1 — Prova de transporte | Em andamento (1/7) | Vídeo sintético recebido no telefone e visível no OBS; latência, reconexão e áudio medidos. |
-| M2 — Agente Windows | Não iniciado (0/9) | Fonte sintética e câmera UVC capturadas e enviadas com timestamps e estado. |
+| M2 — Agente Windows | Em andamento (2/9) | Fonte sintética e câmera UVC capturadas e enviadas com timestamps e estado. |
 | M3 — App Android | Em andamento (1/10) | Receiver, compositor, encoder e ciclo de vida demonstrados no dispositivo. |
 | M4 — OBS e áudio | Não iniciado (0/6) | Vídeo/áudio sincronizados no OBS e retomada após falhas. |
 | M5 — Filtros clássicos | Não iniciado (0/6) | Bypass e perfis de imagem medidos no fluxo transmitido. |
@@ -66,12 +66,12 @@ O trabalho deve seguir M1 antes de fixar a arquitetura do agente em M2. M2 e M3 
 
 ### M2 — Agente Windows e captura da webcam
 
-- [ ] **WIN-01** Definir o formato do agente Windows (serviço/CLI e interface local) e como ele inicia, para e expõe estado sem exigir conta ou nuvem.
+- [x] **WIN-01** Definir o formato do agente Windows (serviço/CLI e interface local) e como ele inicia, para e expõe estado sem exigir conta ou nuvem. Evidência: CLI PowerShell com modos `doctor/devices/formats/synthetic/camera`, estado no terminal e encerramento por `Ctrl+C` ou duração limitada; [TEST_RESULTS.md](TEST_RESULTS.md).
 - [ ] **WIN-02** Enumerar dispositivos UVC no Windows com identificadores estáveis; permitir selecionar a S600L sem publicar número de série.
 - [ ] **WIN-03** Enumerar formatos, resoluções e FPS anunciados e distinguir modo pedido do modo realmente negociado.
 - [ ] **WIN-04** Capturar vídeo via API Windows validada (Media Foundation/Source Reader ou backend escolhido na M1), com timestamps monotônicos e encerramento/liberação corretos.
 - [ ] **WIN-05** Receber e decodificar MJPEG quando necessário; preservar as amostras originais em testes locais e validar matriz/faixa de cor.
-- [ ] **WIN-06** Implementar fonte sintética no mesmo contrato da webcam para desenvolvimento e regressão.
+- [x] **WIN-06** Implementar fonte sintética no mesmo contrato da webcam para desenvolvimento e regressão. Evidência: MPEG-TS/H.264 por SRT e decodificação loopback local; [TEST_RESULTS.md](TEST_RESULTS.md).
 - [ ] **WIN-07** Capturar áudio UAC via Windows quando anunciado; registrar timestamp, taxa, canais e dispositivo selecionado.
 - [ ] **WIN-08** Tratar desconexão, troca de modo, câmera ocupada, falha de permissão e reconexão sem travar ou reter o dispositivo.
 - [ ] **WIN-09** Criar interface local para câmera, resolução/FPS, endereço do telefone, conexão, iniciar/parar, áudio, logs e diagnósticos.
