@@ -32,6 +32,12 @@ A implementação liga `Media3 decoder Surface → SurfaceTexture/OES → EGL/GL
 
 O Android 0.8.6 calcula a taxa de quadros decodificados em janelas de 1 s usando `SystemClock.elapsedRealtimeNanos()` na ponte EGL e a mostra na tela/diagnóstico local. Essa taxa mede quadros que chegam à ponte, não latência ponta a ponta nem perdas de rede. Ao parar/reconectar, o app limpa a playlist Media3 para liberar a fonte SRT; a recuperação desse caminho ainda precisa de ensaio no aparelho.
 
+### Timestamps e medição de latência
+
+Não subtrair `SurfaceTexture.timestamp` de `SystemClock.elapsedRealtimeNanos()`. O primeiro vem da origem da imagem; sua unidade é nanossegundos, mas a origem temporal depende do produtor e não é comparável genericamente entre origens ou execuções. Neste pipeline, o timestamp da textura é encaminhado como presentation timestamp para `eglPresentationTimeANDROID`; ele preserva a linha temporal de mídia do decoder, não prova que esteja no relógio monotônico de boot do Android. `elapsedRealtimeNanos()` é monotônico desde o boot e inclui deep sleep. O FPS local continua correto porque conta quadros e mede o intervalo usando somente esse relógio monotônico.
+
+Para medir latência ponta a ponta, o agente PC deve associar um `frame_id` e um timestamp de captura monotônico ao quadro, e a app deve correlacionar esse identificador com a recepção/decodificação, a submissão EGL e a codificação de saída. Como PC e telefone têm relógios independentes, primeiro é necessário estimar o deslocamento entre relógios por trocas de quatro timestamps e registrar a incerteza da estimativa; alternativamente, validar uma marca temporal transportada junto ao quadro contra uma leitura no mesmo relógio do PC no receptor OBS. A medição deve informar p50/p95, FPS e quadros perdidos, separando latência de rede, processamento Android e retorno/decodificação OBS. Até essa correlação existir, a latência ponta a ponta permanece **não medida**.
+
 Hipótese de implementação a medir: SRT/MPEG-TS nas duas pernas. WebRTC continua como alternativa para comparação, não como decisão descartada. A decisão precisa incluir latência ponta a ponta, uso de CPU, cópias, áudio, reconexão, dependências e licenças.
 
 ## Comparativo de transporte (medições pendentes)
@@ -63,6 +69,8 @@ O frame que sai do agente deve transportar timestamp monotônico, dimensão, FPS
 
 - [Media Foundation: captura UVC e Source Reader](https://learn.microsoft.com/en-us/windows/win32/medfound/audio-video-capture-in-media-foundation)
 - [Android MediaCodec](https://developer.android.com/reference/android/media/MediaCodec)
+- [Android SurfaceTexture.getTimestamp](https://developer.android.com/reference/android/graphics/SurfaceTexture#getTimestamp())
+- [Android SystemClock.elapsedRealtimeNanos](https://developer.android.com/reference/android/os/SystemClock#elapsedRealtimeNanos())
 - [Guia SRT do OBS](https://obsproject.com/kb/srt-protocol-streaming-guide)
 - [Guia WHIP/WebRTC do OBS](https://obsproject.com/kb/whip-streaming-guide)
 - [MediaMTX: publicação e leitura por protocolo](https://github.com/bluenviron/mediamtx/blob/main/docs/2-features/03-publish-and-read.md)
