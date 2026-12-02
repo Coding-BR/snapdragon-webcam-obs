@@ -18,11 +18,11 @@ A webcam externa conecta somente ao PC. O agente Windows enumera e captura a câ
 | Onde a webcam conecta | Confirmado | USB do PC, nunca do telefone. |
 | Onde ocorre o processamento | Confirmado | REDMAGIC recebe dados do PC e processa localmente. |
 | Privacidade | Confirmado | Fluxo local; sem upload para nuvem como requisito de execução. |
-| Captura no Windows | Candidato | Media Foundation/Source Reader oferece enumeração e amostras de dispositivos UVC; validar modos e controles da S600L. |
+| Captura no Windows | CLI candidato implementado | `tools/pc_agent.ps1` usa FFmpeg/DirectShow para listar fontes, consultar formatos e abrir uma fonte selecionada. A fonte sintética foi exercitada em SRT loopback; a câmera física e a escolha final da API aguardam M1 e a S600L. |
 | Entrada de vídeo no Android | Candidata, sem validação de rede | `srtdroid 1.10.1` caller/listener, consumido por Media3. A atividade inicia no NX809J, mas nenhum fluxo de rede foi comprovado no aparelho. Comparar latência e reconexão com WebRTC. |
 | Saída Android → OBS | Implementada em código, sem validação de fluxo | StreamPack `3.2.1` recebe a superfície EGL de identidade e publica vídeo SRT/MPEG-TS como caller. Build e instalação passaram; encoder, rede e OBS ainda precisam ser observados em execução. |
 | Áudio | Em avaliação | Preferir áudio UAC capturado pelo PC; provar transporte e sincronismo ou manter áudio no PC com compensação. |
-| Interface Windows | Em aberto | Escolher agente local + interface após a prova de transporte. |
+| Interface Windows | CLI PowerShell inicial | `doctor`, `devices`, `formats`, `synthetic` e `camera`; executa localmente, mostra o estado no terminal e não muda o Firewall. Uma UI gráfica continua fora do MVP inicial até o fluxo M1 ser comprovado. |
 
 ## Risco de transporte conhecido
 

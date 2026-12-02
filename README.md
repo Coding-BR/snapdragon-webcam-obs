@@ -4,7 +4,7 @@ Projeto para usar a EMEET S600L ligada por USB ao PC, enviar o vídeo ao REDMAGI
 
 ## Estado
 
-O plano oficial com 87 tarefas marcáveis está em [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md); a arquitetura está em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). **5/87 tarefas** têm evidência suficiente para serem marcadas como concluídas.
+O plano oficial com 87 tarefas marcáveis está em [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md); a arquitetura está em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). **7/87 tarefas** têm evidência suficiente para serem marcadas como concluídas.
 
 O APK 0.4.0 compila, foi instalado no NX809J e a `MainActivity` iniciou. O código já liga a recepção SRT, o decoder Media3, um compositor EGL de identidade e uma fonte Surface do StreamPack para retorno SRT de vídeo. O build e a inicialização do processo passaram; a tela bloqueada impediu inspeção visual, e ainda não foi confirmado nenhum quadro atravessando PC → telefone → OBS. Áudio, reconexão, métricas e processamento além do shader de identidade também não foram validados. A EMEET S600L ainda não está disponível; use a fonte sintética até a validação física. Os números do protótipo Camera2 permanecem apenas como evidência histórica.
 
@@ -30,6 +30,20 @@ O app pode ser compilado com JDK 17+ e Android SDK 37. O build usa Gradle 9.4.1,
 ```
 
 O build atual valida a compilação, as dependências e o manifesto sem câmera; não comprova ainda o caminho de rede nem a saída no OBS. As instruções de instalação e configuração do produto serão finalizadas em `REL-04`.
+
+## Agente local do Windows
+
+O agente inicial é um CLI PowerShell que usa um FFmpeg instalado no PC. Não requer conta ou serviço em nuvem e não altera o Firewall. O REDMAGIC deve estar na mesma rede; configure o receptor do app como listener SRT na porta 9998 e use o IP privado do telefone como destino:
+
+```powershell
+pwsh -NoProfile -File .\tools\pc_agent.ps1 -Mode doctor
+pwsh -NoProfile -File .\tools\pc_agent.ps1 -Mode devices
+pwsh -NoProfile -File .\tools\pc_agent.ps1 -Mode synthetic -PhoneAddress 'IP_PRIVADO_DO_TELEFONE' -Port 9998
+```
+
+O modo `synthetic` envia um padrão de teste 1280×720/30 com H.264 por MPEG-TS/SRT. Pare com `Ctrl+C` ou limite o ensaio com `-RunDurationSeconds 10`. Para consultar os modos publicados por um dispositivo DirectShow, use `-Mode formats -DeviceName 'NOME_EXIBIDO'`. A câmera pode ser iniciada com `-Mode camera -DeviceName 'NOME_EXIBIDO' -PhoneAddress 'IP_PRIVADO_DO_TELEFONE'`; a EMEET S600L ainda não está disponível, então esse caminho permanece sem validação física.
+
+O FFmpeg precisa incluir SRT e `libx264` ou `h264_mf`. O modo `doctor` confere esses recursos; `devices` apenas enumera fontes. O agente não inclui nem redistribui FFmpeg. Se o Firewall bloquear a rede, o script informa o limite e não cria regras automaticamente.
 
 ## Fonte sintética M1
 
