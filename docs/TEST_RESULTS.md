@@ -29,7 +29,7 @@ Data: 2026-12-02
 
 ## M1 — Investigação inicial de transporte SRT — 2026-12-02
 
-- **Ambiente** — NX809J em `192.168.0.193/24`, PC em `192.168.0.237/24`; Windows classifica Ethernet como perfil **Público**.
+- **Ambiente** — NX809J e PC na mesma rede IPv4; endereços locais foram omitidos do registro publicado. Windows classifica Ethernet como perfil **Público**.
 - **Ferramentas** — AndroidSrtPlayer upstream compilou com sucesso (APK debug) e foi instalado temporariamente. A cópia de trabalho não faz parte do produto. FFmpeg BtbN LGPL `9.0.2-39-g7adfbe40dc` foi usado localmente; o ZIP teve SHA-256 conferido contra o manifesto Winget.
 - **Resultado limitado** — Um SRT listener local no PC aceitou tráfego de teste loopback por cerca de 3,1 s. Nenhum padrão foi confirmado visualmente no REDMAGIC; portanto a recepção pelo telefone e o round-trip ao OBS seguem pendentes.
 - **Bloqueio observado** — O Windows tem regras inbound de bloqueio para o executável FFmpeg de teste no perfil Público. Nenhuma regra foi aberta nem o perfil de rede foi alterado. A regra temporária restrita ao IP do telefone e UDP 9998 aguarda autorização do usuário.
@@ -43,3 +43,10 @@ Data: 2026-12-02
 - **Manifesto** — Contém `INTERNET`; não contém permissão `CAMERA` nem requisito de câmera.
 - **Inspeção de tela** — Captura e hierarquia mostraram `NotificationShade`/tela de bloqueio (`mDreamingLockscreen=true`), não a interface do app. Não foi tentado desbloquear o aparelho; inspeção visual fica pendente.
 - **Limite da evidência** — Nenhum datagrama/fluxo SRT foi recebido pelo telefone e nenhuma imagem retornou ao OBS. Não houve alteração de firewall. O backend e a dependência continuam candidatos; M1, AND-02 e AND-03 permanecem desmarcados até o teste de rede e vídeo.
+
+## SPIKE-01 — Fonte sintética reproduzível — 2026-12-02
+
+- **Fonte** — Adicionado `tools/synthetic_srt_source.ps1`: `testsrc2` com contador de quadros, tom senoidal de 997 Hz, saída H.264/AAC em MPEG-TS, endereço de bind RFC1918/loopback validado. Ele abre listener SRT para o modo caller do Android e não altera o firewall.
+- **Ensaio local** — FFmpeg n9.0.2-39-g7adfbe40dc (build Win64 LGPL), 640×360 a 30 FPS, 5 s. `ffprobe` contou 150 quadros H.264 Main a 30/1 e AAC-LC estéreo a 48 kHz; o clip foi decodificado integralmente. SHA-256 do artefato temporário: `E8D42CAEFB3EBFFE8DE5EF040CE4DFAF601A2D2741797A21E3FD4B670C8F9871`.
+- **SRT loopback** — O script abriu listener em 127.0.0.1:19998; dois clientes FFmpeg caller conectaram em sequência, decodificaram H.264 640×360/30 e AAC 48 kHz estéreo e terminaram com exit code 0. Depois da primeira desconexão, o listener reiniciou automaticamente e aceitou o segundo cliente. O FFmpeg registra I/O error no encerramento remoto e o wrapper reabre a porta; isso foi observado e tratado no utilitário.
+- **Limite da evidência** — O artefato e o loopback validam geração/codificação e SRT local no PC, não a travessia Wi-Fi/Ethernet, o decoder Android ou a saída OBS. O fluxo pelo NX809J continua pendente em SPIKE-02 a SPIKE-07.

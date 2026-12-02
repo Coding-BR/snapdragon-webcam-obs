@@ -7,7 +7,7 @@ Este é o checklist oficial do projeto. Ele combina os requisitos aproveitáveis
 - Arquitetura do produto e especificação V3 revisadas e reconciliadas: concluído.
 - Protótipo Camera2 anterior: compilado e instalado como experimento, mas obsoleto para o fluxo acordado. Não conta como captura, processamento ou transmissão do MVP.
 - Receptor SRT Android provisório: `srtdroid 1.9.5`; `assembleDebug` passou no SDK 36 e o APK foi instalado no NX809J. A interface não pôde ser inspecionada porque o telefone estava bloqueado; nenhum fluxo SRT real foi recebido. Isso não conclui M1 nem AND-02.
-- Progresso rastreável: **4 de 87 tarefas concluídas**. M0: 3/5; M1: 0/7; M2: 0/9; M3: 1/10; M4: 0/6; M5: 0/6; M6: 0/8; M7: 0/6; M8: 0/8; M9: 0/7; M10: 0/8; M11: 0/7.
+- Progresso rastreável: **5 de 87 tarefas concluídas**. M0: 3/5; M1: 1/7; M2: 0/9; M3: 1/10; M4: 0/6; M5: 0/6; M6: 0/8; M7: 0/6; M8: 0/8; M9: 0/7; M10: 0/8; M11: 0/7.
 - Próximo passo: concluir a prova sintética PC → Android → OBS em M1. Depois, desenvolver o agente Windows e o pipeline Android em M2–M3; avançar para OBS/áudio, filtros, efeitos faciais 2D, IA opcional, efeitos 3D e acabamento; por fim validar controles e hardware quando a S600L estiver disponível.
 - Webcam EMEET S600L ainda não disponível. Etapas com equipamento físico ficam pendentes até ela estar disponível; o restante deve avançar com padrões de vídeo sintéticos.
 
@@ -34,7 +34,7 @@ Este é o checklist oficial do projeto. Ele combina os requisitos aproveitáveis
 
 ### M1 — Prova de transporte e risco técnico
 
-- [ ] **SPIKE-01** Gerar no PC uma cena sintética reproduzível (relógio/contador, carta de cores, movimento e padrão de teste) sem webcam física.
+- [x] **SPIKE-01** Gerar no PC uma cena sintética reproduzível (contador de quadros, áudio de referência, movimento e padrão de teste) sem webcam física. Evidência: `tools/synthetic_srt_source.ps1` e `docs/TEST_RESULTS.md`.
 - [ ] **SPIKE-02** Comparar WebRTC para PC → Android com SRT/MPEG-TS recebido no Android. Medir decodificação em Surface/texture, cópias, latência, reconexão, uso de CPU e estabilidade.
 - [ ] **SPIKE-03** No Android, receber os quadros sintéticos, aplicar um shader de identidade e codificar H.264 por hardware.
 - [ ] **SPIKE-04** Enviar o vídeo processado ao OBS no PC; verificar a fonte em cena, timestamps, resolução, FPS e recuperação após queda de rede.

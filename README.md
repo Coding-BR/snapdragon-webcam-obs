@@ -6,7 +6,7 @@ Projeto para usar a EMEET S600L ligada por USB ao PC, enviar o vídeo ao REDMAGI
 
 O plano oficial com 87 tarefas marcáveis está em [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md); a arquitetura está em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). No momento, 4/87 tarefas têm evidência suficiente para serem marcadas como concluídas. O próximo trabalho é comprovar vídeo sintético PC → Android → OBS.
 
-Há um receptor SRT Android provisório que compila e foi instalado no NX809J, mas sua recepção de rede e o retorno ao OBS ainda não foram demonstrados. A webcam S600L também não está disponível para validação física. Os números do protótipo Camera2 estão preservados como evidência histórica, sem representar desempenho do produto.
+Há um receptor SRT Android provisório que compila e foi instalado no NX809J. A fonte sintética e a reconexão SRT foram validadas em loopback no PC, mas a recepção no telefone e o retorno ao OBS ainda não foram demonstrados. A webcam S600L também não está disponível para validação física. Os números do protótipo Camera2 estão preservados como evidência histórica, sem representar desempenho do produto.
 
 ## Arquitetura-alvo
 
@@ -30,3 +30,14 @@ O app pode ser compilado com JDK 17+ e Android SDK 36:
 ```
 
 O build atual valida a compilação e o manifesto sem câmera; não valida ainda a conexão PC–telefone nem o processamento. Instruções finais de instalação serão publicadas em `REL-04`.
+
+## Fonte sintética M1
+
+Para gerar vídeo de teste sem conectar a webcam, execute `tools/synthetic_srt_source.ps1`. Ele cria um padrão de movimento com contador de quadros e áudio de tom, codifica H.264/AAC e abre um listener SRT local. O script exige FFmpeg com `libopenh264`, `drawtext` e SRT.
+
+```powershell
+# substitua pelo IPv4 privado da interface do PC que alcança o telefone
+.\tools\synthetic_srt_source.ps1 -BindAddress 'IPV4_PRIVADO_DO_PC'
+```
+
+Informe ao telefone o endereço `srt://IP_DO_PC:9998?mode=caller&latency=120&payload_size=1316`. O script não altera regras do firewall. Veja o progresso e as evidências em `docs/PROJECT_PLAN.md` e `docs/TEST_RESULTS.md`.
