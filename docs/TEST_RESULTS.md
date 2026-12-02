@@ -63,4 +63,12 @@ Data: 2026-12-02
 
 - **StreamPack** — A documentação oficial descreve streamers SRT e fontes de vídeo customizadas por `Surface`; informa que uma fonte customizada de vídeo por `ByteBuffer` não é utilizável em streamer. Isso faz do StreamPack um candidato para enviar a textura EGL/GLES processada ao encoder e ao OBS, sem provar compatibilidade com este app. Fontes: [StreamPack: custom sources](https://thibaultbee.github.io/StreamPack/use_cases/CustomSources/) e [StreamPack: streamers](https://thibaultbee.github.io/StreamPack/advanced/Streamers/).
 - **RootEncoder** — O mantenedor respondeu que a biblioteca suporta somente envio SRT, sem modo listener ou recepção/playback; portanto não substitui o receptor `srtdroid` na perna PC → Android. Fonte: [discussão oficial do mantenedor](https://github.com/pedroSG94/RootEncoder/discussions/1979).
-- **Decisão provisória** — manter `srtdroid 1.9.5` como candidato de entrada; avaliar StreamPack como candidato de saída. Não adicionar a dependência nem marcar SPIKE-05 até confirmar compatibilidade de Gradle/SDK, configurar uma fonte Surface sem abrir a câmera do telefone e testar a recepção pelo OBS no fluxo sintético.
+- **Decisão inicial** — `srtdroid 1.9.5` e StreamPack foram avaliados como candidatos separados de entrada e saída. O follow-up BUILD-01 abaixo atualiza as versões e comprova somente a compatibilidade de dependências no build; o emissor e o teste OBS seguem pendentes.
+
+## BUILD-01 — Compatibilidade do SDK de transmissão — 2026-12-02
+
+- **Toolchain** — Gradle 9.4.1, AGP 9.2.1, Kotlin 2.4.10, JDK 21 e Android SDK 37. O SDK 37 foi instalado pelo Gradle a partir do repositório oficial do Android.
+- **Dependências** — `srtdroid-core 1.10.1`, StreamPack `streampack-core 3.2.1` e `streampack-srt 3.2.1`. A primeira compilação mostrou incompatibilidade de metadados Kotlin: o compilador 2.2.10 não lia os artefatos Kotlin 2.4.10. O build foi corrigido alinhando KGP a 2.4.10, a mesma versão do tag StreamPack 3.2.1.
+- **Build final** — `:app:assembleDebug` passou. O APK foi filtrado para `arm64-v8a`, a ABI reportada pelo NX809J; tamanho 24.576.387 bytes. SHA-256: `B4CD538B328697E60112A5B7500F3047F3F7846C71925934E929EF6921A555B5`.
+- **Manifesto empacotado** — `INTERNET`, `ACCESS_NETWORK_STATE` e `WAKE_LOCK`; sem `CAMERA` e sem requisito de hardware de câmera.
+- **Limite da evidência** — O APK novo ainda não foi instalado/testado no aparelho. O StreamPack está como dependência, mas ainda não há código emissor conectado ao decoder SRT, processamento EGL/GLES ou OBS. BUILD-01 não conclui SPIKE-03/04/05 nem AND-02/03/06/07/08.
