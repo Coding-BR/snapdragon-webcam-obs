@@ -37,6 +37,7 @@ import io.github.thibaultbee.srtdroid.core.models.SrtSocket
 import io.github.thibaultbee.streampack.core.streamers.single.VideoOnlySingleStreamer
 import io.github.thibaultbee.streampack.core.streamers.single.VideoConfig
 import io.github.thibaultbee.streampack.ext.srt.configuration.mediadescriptor.SrtMediaDescriptor
+import io.github.thibaultbee.streampack.core.elements.utils.extensions.isNaturalToPortrait
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -502,10 +503,20 @@ class MainActivity : Activity() {
             outputFramesSubmitted = 0L
             outputStatus.text = "Abrindo encoder e conexão SRT caller…"
             try {
+                val sourceIsPortrait = videoHeight > videoWidth
+                val deviceIsNaturallyPortrait = applicationContext.isNaturalToPortrait
+                val targetRotation = if (sourceIsPortrait == deviceIsNaturallyPortrait) {
+                    Surface.ROTATION_0
+                } else {
+                    Surface.ROTATION_90
+                }
+                recordDebugSrtEvent(
+                    "output_target_rotation value=$targetRotation source_portrait=$sourceIsPortrait device_natural_portrait=$deviceIsNaturallyPortrait"
+                )
                 val streamer = VideoOnlySingleStreamer(
                     context = this@MainActivity,
                     videoSourceFactory = StreamPackSurfaceSource.Factory(frameBridge),
-                    defaultRotation = Surface.ROTATION_0,
+                    defaultRotation = targetRotation,
                 )
                 outputStreamer = streamer
                 observeOutput(streamer)

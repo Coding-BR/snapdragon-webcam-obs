@@ -154,3 +154,15 @@ Data: 2026-12-02
 - **Build e instalação** — `:app:assembleDebug` passou; `adb install -r` retornou `Success`; `dumpsys package` confirmou `versionName=0.8.1`, `versionCode=9` no NX809J/API 36. SHA-256: `25DA7C49C5A6B101FB99DA1CD0290240072446059CAFA2AFF3431D1CB9BF803E`.
 - **Comando de ensaio** — Com o telefone desbloqueado, o listener de retorno do PC ativo e a fonte sintética preparada, iniciar com `adb shell am start -n com.codingbr.snapdragonweblab/.MainActivity -a com.codingbr.snapdragonweblab.DEBUG_CONNECT --es debug_input_endpoint 'srt://IP_DO_TELEFONE:38627?mode=listener' --es debug_output_endpoint 'srt://IP_DO_PC:38628?mode=caller'`.
 - **Limite e progresso** — A nova automação ainda não foi exercitada em rede. Nenhum pacote de retorno ou quadro recebido pelo PC foi confirmado; nenhuma tarefa foi marcada e o progresso segue **7/87**.
+
+
+## Android 0.8.2 — orientação e retorno H.264 SRT — 2026-12-02
+
+- **Build/instalação** — `:app:assembleDebug` passou; APK debug `versionName=0.8.2`, `versionCode=10` instalado no NX809J/API 36. SHA-256: `D60BD93A0FD25594E3825EDBBD32626A662A7BE1B4F853EB310AD98B03D62AA3`.
+- **Correção** — O StreamPack `3.2.1` ajustava a dimensão à orientação natural retrato do NX809J quando recebia `ROTATION_0` fixo. O app agora deriva `defaultRotation` do aspecto do quadro recebido e da orientação natural do aparelho, registrando o valor em `srt_diagnostics.log`.
+- **Ensaio paisagem** — FFmpeg 9.1 enviou fonte sintética H.264/AAC 1280×720 a 30 FPS por 15 s. O NX809J registrou `source_portrait=false`, `device_natural_portrait=true`, `targetRotation=1`; `MediaMetrics` identificou `c2.qti.avc.encoder`, `hardware=1`, 1280×720, 384 quadros codificados. O receptor SRT FFmpeg foi limitado a 12 s e decodificou 361 quadros H.264 1280×720 com `-noautorotate`.
+- **Ensaio retrato** — Fonte sintética 720×1280 a 30 FPS por 10 s. O app registrou `source_portrait=true`, `device_natural_portrait=true`, `targetRotation=0`; `MediaMetrics` identificou o mesmo encoder de hardware, 720×1280, 264 quadros codificados. O receptor limitado a 8 s decodificou 241 quadros H.264 720×1280 com `-noautorotate`.
+- **Ambiente/limites** — NX809J desbloqueado e app em primeiro plano; PC e telefone na mesma LAN. Não foram alteradas regras do Firewall nem usada webcam física ou câmera interna. A configuração temporária de manter a tela acordada foi restaurada ao final (`mStayOn=false`). Não foi feita captura de tela. A imagem na cena OBS, prévia visual, áudio de retorno, latência ponta a ponta, estabilidade prolongada e reconexão após queda continuam sem validação.
+- **Progresso** — Evidência suficiente para concluir somente `SPIKE-03` (shader de identidade e codificação H.264 por hardware demonstrados até receptor PC). M1 fica em **2/7** e o total em **8/87**; `SPIKE-04/05/06/07` e os itens de integração ainda permanecem abertos.
+
+- **Artefato** — [resumo sanitizado da evidência](evidence/android_0.8.2_roundtrip_summary.md).

@@ -4,24 +4,24 @@ Este é o checklist oficial do projeto. Ele combina os requisitos aproveitáveis
 
 ## Estado atual
 
-- Atualizado em **2026-12-02**. A contagem das caixas deste arquivo foi conferida: **7/87 concluídas; 80 abertas**. Concluídas: `ARCH-01`, `ARCH-02`, `ARCH-03`, `WIN-01`, `WIN-06`, `AND-01` e `SPIKE-01`. A webcam EMEET S600L ainda não está disponível.
+- Atualizado em **2026-12-02**. A contagem das caixas deste arquivo foi conferida: **8/87 concluídas; 79 abertas**. Concluídas: `ARCH-01`, `ARCH-02`, `ARCH-03`, `WIN-01`, `WIN-06`, `AND-01`, `SPIKE-01` e `SPIKE-03`. A webcam EMEET S600L ainda não está disponível.
 - Arquitetura do produto e especificação V3 revisadas e reconciliadas: concluído.
 - Protótipo Camera2 anterior: compilado e instalado como experimento, mas obsoleto para o fluxo acordado. Não conta como captura, processamento ou transmissão do MVP.
-- Código Android **0.8.1** (`versionCode=9`): receptor SRT por `srtdroid 1.10.1`, decoder Media3, compositor EGL/GLES de identidade e candidato de encoder/saída SRT pelo StreamPack `3.2.1`. `assembleDebug` passou e a versão foi instalada no NX809J/API 36. A telemetria separa quadros decodificados, submissões bem-sucedidas às superfícies EGL de prévia/encoder e os estados/erros assíncronos do StreamPack. O build de depuração também aceita as URLs de entrada e saída pelo ADB e inicia o retorno ao chegar o primeiro quadro. A saída ainda precisa ser comprovada no receptor do PC/OBS.
-- Estado do transporte em 02/12/2026: FFmpeg sintético e NX809J concluíram handshake SRT (versão 5); o app recebeu MPEG-TS de 1316 bytes, reportou vídeo 1280×720 e reprodução ativa. A telemetria registrou quadros entrando no `SurfaceTexture` e o caminho de desenho EGL sem erro registrado durante o envio de 20 s. A tela não foi capturada neste reteste, então a visibilidade da prévia continua sem confirmação visual. Encode Android, retorno ao OBS, sincronismo e recuperação após falha continuam sem prova. Nenhuma regra do Firewall foi alterada. Ver [TEST_RESULTS.md](TEST_RESULTS.md).
+- Código Android **0.8.2** (`versionCode=10`): receptor SRT por `srtdroid 1.10.1`, decoder Media3, compositor EGL/GLES de identidade e emissor SRT pelo StreamPack `3.2.1`. `assembleDebug` passou e a versão foi instalada no NX809J/API 36. A saída H.264 foi recebida por FFmpeg no PC em paisagem e retrato; métricas Android confirmaram `c2.qti.avc.encoder` com `hardware=1`. A cena OBS, a prévia visível e os testes prolongados ainda estão pendentes.
+- Estado do transporte em 02/12/2026: entrada e retorno SRT foram exercitados na LAN com padrões sintéticos. O PC decodificou 361 quadros H.264 em 1280×720 durante 12 s e 241 quadros em 720×1280 durante 8 s, sem autorrotação; `MediaMetrics` registrou `c2.qti.avc.encoder`, `hardware=1`, nas duas sessões. A tela não foi capturada, então a prévia visível continua sem confirmação. OBS, sincronismo, latência ponta a ponta e recuperação após queda continuam sem prova. Nenhuma regra do Firewall foi alterada. Ver [TEST_RESULTS.md](TEST_RESULTS.md).
 - Unidade de latência: a URL SRT usa microssegundos nos dois lados (`120 ms` = `latency=120000`). O `srtdroid 1.10.1` converte o valor da URL para milissegundos ao configurar a opção nativa; `latency=120` vira `0 ms` por divisão inteira. Os scripts do PC e os exemplos Android devem manter o valor em microssegundos. Corrigir essa configuração não provou nem resolveu, por si só, o handshake SRT.
 - Transporte candidato: entrada SRT com modos caller/listener e saída SRT/MPEG-TS como caller. Dependências alinhadas a AGP 9.2.1/Kotlin 2.4.10/SDK 37. A rota ainda precisa ser comparada com WebRTC e demonstrada entre PC, aparelho e OBS antes da decisão de M1.
-- Progresso rastreável: **7 de 87 tarefas concluídas**. M0: 3/5; M1: 1/7; M2: 2/9; M3: 1/10; M4: 0/6; M5: 0/6; M6: 0/8; M7: 0/6; M8: 0/8; M9: 0/7; M10: 0/8; M11: 0/7.
-- Próximo trabalho executável sem a webcam: com o 0.8.1 instalado e o NX809J desbloqueado, iniciar via ADB as duas URLs, enviar uma fonte sintética e confirmar MediaCodec, quadros submetidos à superfície do encoder e pacotes/quadros decodificados pelo listener SRT no PC. Depois provar a fonte no OBS, medir reconexão/latência e escolher a rota de áudio (M1). Avançar M2–M4; filtros e efeitos (M5–M8) entram após estabilizar o fluxo. M9–M10 aguardam a S600L conectada somente ao PC; M11 fecha a publicação.
+- Progresso rastreável: **8 de 87 tarefas concluídas**. M0: 3/5; M1: 2/7; M2: 2/9; M3: 1/10; M4: 0/6; M5: 0/6; M6: 0/8; M7: 0/6; M8: 0/8; M9: 0/7; M10: 0/8; M11: 0/7.
+- Próximo trabalho executável sem a webcam: testar o retorno em uma cena OBS, medir latência e recuperação de rede, validar a política de áudio e comparar SRT com WebRTC para decidir M1. Depois avançar M2–M4; filtros e efeitos (M5–M8) entram após estabilizar o fluxo. M9–M10 aguardam a S600L conectada somente ao PC; M11 fecha a publicação.
 - Webcam EMEET S600L ainda não disponível. Etapas com equipamento físico ficam pendentes até ela estar disponível; o restante deve avançar com padrões de vídeo sintéticos.
 
 ## Caminho crítico imediato
 
 Este roteiro orienta a próxima sessão; os IDs do checklist abaixo continuam sendo a fonte oficial das caixas e não criam tarefas extras.
 
-1. **Fechar M1 no tráfego real.** Handshake, pacote MPEG-TS, vídeo 1280×720, reprodução e atividade de quadros no caminho EGL foram registrados com fonte sintética. Falta provar que o encoder Android produz a saída esperada e que o PC/OBS exibe o fluxo retornado; não tratar a entrada PC → telefone como fluxo ponta a ponta.
+1. **Completar M1 de ponta a ponta.** O PC → NX809J → receptor FFmpeg foi confirmado nos dois formatos; `SPIKE-03` está concluído. Falta exibir o retorno em uma cena OBS, provar reconexão e medir latência antes de fechar os critérios de transporte.
 2. **Provar a prévia e o processamento no Android.** A telemetria confirma quadros recebidos no `SurfaceTexture` e nenhuma falha EGL registrada, mas a prévia não foi inspecionada visualmente neste reteste. Confirmar a imagem numa sessão autorizada e medir FPS efetivo; não inferir visibilidade apenas do estado `isPlaying`.
-3. **Provar a saída e a cena OBS.** Codificar H.264 no aparelho, enviar a um receptor local e confirmar visualmente a fonte sintética na cena OBS, com resolução/FPS e timestamps registrados.
+3. **Validar o retorno no OBS.** A recepção H.264 por FFmpeg local já foi comprovada em 1280×720 e 720×1280. Falta confirmar a fonte na cena OBS e registrar resolução/FPS observados e timestamps.
 4. **Completar os critérios de transporte de M1.** Exercitar reconexão e queda de rede, comparar alternativas com medições, validar uma rota de áudio e fixar versão/licenças/topologia. Só então marcar ARCH-04 e os SPIKEs aplicáveis e encerrar o marco.
 5. **Construir M2–M4 sobre a prova.** Melhorar o agente do PC, concluir o pipeline Android e integrar OBS/áudio. Usar a fonte sintética até a S600L chegar; não chamar esse resultado de validação física da câmera.
 6. **Adicionar recursos em camadas.** Implementar M5 filtros; M6 rastreamento/efeitos 2D fail-closed; M7 IA local opcional; M8 efeitos 3D. Cada camada precisa de bypass/fallback, métricas e evidência no vídeo que chega ao OBS.
@@ -32,7 +32,7 @@ Este roteiro orienta a próxima sessão; os IDs do checklist abaixo continuam se
 | Marco | Estado | Critério para avançar |
 | --- | --- | --- |
 | M0 — Requisitos e arquitetura | Parcial (3/5) | Transporte decidido e requisitos do MVP fechados. |
-| M1 — Prova de transporte | Em andamento (1/7) | Vídeo sintético recebido no telefone e visível no OBS; latência, reconexão e áudio medidos. |
+| M1 — Prova de transporte | Em andamento (2/7) | Vídeo sintético recebido no telefone e visível no OBS; latência, reconexão e áudio medidos. |
 | M2 — Agente Windows | Em andamento (2/9) | Fonte sintética e câmera UVC capturadas e enviadas com timestamps e estado. |
 | M3 — App Android | Em andamento (1/10) | Receiver, compositor, encoder e ciclo de vida demonstrados no dispositivo. |
 | M4 — OBS e áudio | Não iniciado (0/6) | Vídeo/áudio sincronizados no OBS e retomada após falhas. |
@@ -73,7 +73,7 @@ O trabalho deve seguir M1 antes de fixar a arquitetura do agente em M2. M2 e M3 
 
 - [x] **SPIKE-01** Gerar no PC uma cena sintética reproduzível (contador de quadros, áudio de referência, movimento e padrão de teste) sem webcam física. Evidência: `tools/synthetic_srt_source.ps1` e `docs/TEST_RESULTS.md`.
 - [ ] **SPIKE-02** Comparar WebRTC para PC → Android com SRT/MPEG-TS recebido no Android. Medir decodificação em Surface/texture, cópias, latência, reconexão, uso de CPU e estabilidade.
-- [ ] **SPIKE-03** No Android, receber os quadros sintéticos, aplicar um shader de identidade e codificar H.264 por hardware.
+- [x] **SPIKE-03** No Android, receber os quadros sintéticos, aplicar um shader de identidade e codificar H.264 por hardware. Evidência: round-trip SRT paisagem/retrato até FFmpeg no PC; `MediaMetrics` identificou `c2.qti.avc.encoder`, `hardware=1`; [TEST_RESULTS.md](TEST_RESULTS.md).
 - [ ] **SPIKE-04** Enviar o vídeo processado ao OBS no PC; verificar a fonte em cena, timestamps, resolução, FPS e recuperação após queda de rede.
 - [ ] **SPIKE-05** Comparar SRT e uma alternativa WebRTC/RTMP para Android → PC/OBS. Avaliar StreamPack como emissor SRT/TS com fonte Surface processada; confirmar compatibilidade no build e no aparelho. Não assumir que RootEncoder recebe SRT: o mantenedor confirma suporte apenas a envio, enquanto recepção exige outro componente.
 - [ ] **SPIKE-06** Validar áudio de referência e escolher uma destas rotas: áudio UAC do PC transportado pelo telefone ou áudio mantido no PC/OBS com compensação medida.
