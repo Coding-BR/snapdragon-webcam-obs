@@ -7,6 +7,7 @@ param(
     [ValidateRange(1, 65535)]
     [int]$Port = 9998,
     [string]$DeviceName,
+    [string]$DeviceId,
     [ValidateRange(160, 3840)]
     [int]$Width = 1280,
     [ValidateRange(120, 2160)]
@@ -29,7 +30,13 @@ if (-not $FfmpegPath -or -not (Test-Path -LiteralPath $FfmpegPath -PathType Leaf
 }
 
 function Invoke-FfmpegListing([string[]]$Arguments) {
-    & $FfmpegPath @Arguments 2>&1 | ForEach-Object { $_.ToString() }
+    $previousErrorActionPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $FfmpegPath @Arguments 2>&1 | ForEach-Object { $_.ToString() }
+    } finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
 }
 
 function Test-LocalIPv4([string]$Address) {
@@ -42,16 +49,80 @@ function Test-LocalIPv4([string]$Address) {
         ($octets[0] -eq 192 -and $octets[1] -eq 168)
 }
 
+function Get-DirectShowVideoDevices {
+    $lines = @(Invoke-FfmpegListing @('-hide_banner', '-list_devices', 'true', '-f', 'dshow', '-i', 'dummy'))
+    $devices = @()
+    for ($index = 0; $index -lt $lines.Count; $index++) {
+        if ($lines[$index] -match 'Alternative name\s+"') { continue }
+        if ($lines[$index] -notmatch '"(?<name>[^"]+)"(?:\s+\((?<kind>[^)]*)\))?') { continue }
+        if ($Matches['kind'] -eq 'audio') { continue }
+
+        $displayName = $Matches.name
+        $alternativeName = $null
+        for ($next = $index + 1; $next -lt $lines.Count; $next++) {
+            if ($lines[$next] -match 'Alternative name\s+"(?<value>[^"]+)"') {
+                $alternativeName = $Matches.value
+                break
+            }
+            if ($lines[$next] -match '"(?<name>[^"]+)"(?:\s+\((?<kind>[^)]*)\))?') { break }
+        }
+
+        $stableId = $null
+        if ($alternativeName) {
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            try {
+                $digest = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($alternativeName))
+            } finally {
+                $sha.Dispose()
+            }
+            $stableId = 'cam-' + ([System.BitConverter]::ToString($digest[0..5]).Replace('-', '').ToLowerInvariant())
+        }
+
+        $devices += [pscustomobject]@{
+            DisplayName = $displayName
+            Id = $stableId
+            DeviceReference = if ($alternativeName) { $alternativeName } else { $displayName }
+        }
+    }
+    return $devices
+}
+
+function Resolve-DirectShowVideoDevice {
+    if ($DeviceId) {
+        $matches = @(Get-DirectShowVideoDevices | Where-Object { $_.Id -eq $DeviceId })
+        if ($matches.Count -ne 1) { throw "DeviceId '$DeviceId' was not found. Refresh it with -Mode devices." }
+        return $matches[0]
+    }
+    if (-not $DeviceName) { throw 'Pass -DeviceId from -Mode devices, or an exact -DeviceName.' }
+    $matches = @(Get-DirectShowVideoDevices | Where-Object { $_.DisplayName -eq $DeviceName })
+    if ($matches.Count -gt 1) { throw "Several cameras share that name; select one with -DeviceId from -Mode devices." }
+    if ($matches.Count -eq 1) { return $matches[0] }
+    return [pscustomobject]@{ DisplayName = $DeviceName; Id = $null; DeviceReference = $DeviceName }
+}
+
 if ($Mode -eq 'devices') {
-    Write-Host 'Dispositivos DirectShow disponíveis. A listagem não inicia captura.'
-    Invoke-FfmpegListing @('-hide_banner', '-list_devices', 'true', '-f', 'dshow', '-i', 'dummy')
+    Write-Host 'Cameras DirectShow disponiveis. Esta listagem nao inicia captura; o ID e um hash local do moniker.'
+    $devices = @(Get-DirectShowVideoDevices)
+    if ($devices.Count -eq 0) { Write-Host 'Nenhum dispositivo de video foi enumerado.' }
+    foreach ($device in $devices) {
+        $id = if ($device.Id) { $device.Id } else { 'ID estavel indisponivel' }
+        Write-Output "$id`t$($device.DisplayName)"
+    }
     exit 0
 }
 
 if ($Mode -eq 'formats') {
-    if (-not $DeviceName) { throw 'Pass -DeviceName with the exact DirectShow display name.' }
-    Write-Host "Formatos anunciados para: $DeviceName"
-    Invoke-FfmpegListing @('-hide_banner', '-list_options', 'true', '-f', 'dshow', '-i', "video=$DeviceName")
+    $device = Resolve-DirectShowVideoDevice
+    Write-Host "Formatos anunciados para $($device.DisplayName) ($($device.Id))"
+    $formatLines = @(Invoke-FfmpegListing @('-hide_banner', '-list_options', 'true', '-f', 'dshow', '-i', "video=$($device.DeviceReference)"))
+    $formatExit = $LASTEXITCODE
+    if ($device.Id) {
+        $formatLines = @($formatLines | ForEach-Object { $_.Replace($device.DeviceReference, $device.Id) })
+    }
+    $formatLines
+    if ($formatExit -ne 0 -or (($formatLines -join "`n") -match '(?i)error opening input|could not find output pin|could not enumerate')) {
+        throw 'FFmpeg could not query this DirectShow source. No camera stream was started.'
+    }
     exit 0
 }
 
@@ -81,19 +152,17 @@ if ($Mode -eq 'doctor') {
 if (-not $PhoneAddress -or -not (Test-LocalIPv4 $PhoneAddress)) {
     throw 'Pass -PhoneAddress as the REDMAGIC private IPv4 address (or 127.0.0.1 for a local loopback check).'
 }
-if ($Mode -eq 'camera' -and -not $DeviceName) {
-    throw 'Pass -DeviceName with the DirectShow name shown by -Mode devices.'
-}
+$device = if ($Mode -eq 'camera') { Resolve-DirectShowVideoDevice } else { $null }
 
 $arguments = @('-hide_banner', '-loglevel', 'info', '-fflags', '+nobuffer', '-flags', 'low_delay')
 if ($Mode -eq 'synthetic') {
     $arguments += @('-re', '-f', 'lavfi', '-i', "testsrc2=size=${Width}x${Height}:rate=${Fps}")
     $filter = "drawtext=fontfile='C\:/Windows/Fonts/arial.ttf':text='NX809J frame %{n}':fontcolor=white:fontsize=36:box=1:boxcolor=black@0.65:x=32:y=32"
     $arguments += @('-vf', $filter)
-    Write-Host "Fonte sintética ${Width}x${Height}@${Fps}; webcam não utilizada."
+    Write-Host "Fonte sintetica ${Width}x${Height}@${Fps}; webcam nao utilizada."
 } else {
-    $arguments += @('-f', 'dshow', '-video_size', "${Width}x${Height}", '-framerate', "$Fps", '-i', "video=$DeviceName")
-    Write-Host "Captura DirectShow solicitada: $DeviceName · ${Width}x${Height}@${Fps}. Confirme o modo negociado no log FFmpeg."
+    $arguments += @('-f', 'dshow', '-video_size', "${Width}x${Height}", '-framerate', "$Fps", '-i', "video=$($device.DeviceReference)")
+    Write-Host "Captura DirectShow solicitada: $($device.DisplayName) - ${Width}x${Height}@${Fps}. Confirme o modo negociado no log FFmpeg."
 }
 
 $arguments += @('-an', '-c:v', $videoEncoder)
@@ -110,7 +179,19 @@ if ($RunDurationSeconds -gt 0) {
 }
 
 Write-Host "Enviando MPEG-TS/H.264 por SRT para ${PhoneAddress}:${Port} usando $videoEncoder."
-Write-Host 'No áudio é enviado ao telefone; mantenha o áudio no PC/OBS conforme a arquitetura atual.'
-Write-Host 'Este agente não altera o Firewall. Se a conexão for bloqueada, encerre e configure a regra local manualmente.'
-& $FfmpegPath @arguments
+Write-Host 'No audio e enviado ao telefone; mantenha o audio no PC/OBS conforme a arquitetura atual.'
+Write-Host 'Este agente nao altera o Firewall. Se a conexao for bloqueada, encerre e configure a regra local manualmente.'
+$previousErrorActionPreference = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+try {
+    & $FfmpegPath @arguments 2>&1 | ForEach-Object {
+        $line = $_.ToString()
+        if ($Mode -eq 'camera' -and $device.Id) {
+            $line = $line.Replace($device.DeviceReference, $device.Id)
+        }
+        Write-Output $line
+    }
+} finally {
+    $ErrorActionPreference = $previousErrorActionPreference
+}
 exit $LASTEXITCODE
