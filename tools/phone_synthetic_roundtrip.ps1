@@ -1,0 +1,175 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)]
+    [string]$PcAddress,
+    [string]$Serial,
+    [ValidateRange(1, 65535)]
+    [int]$InputPort = 39712,
+    [ValidateRange(1, 65535)]
+    [int]$OutputPort = 39713,
+    [ValidateRange(5, 120)]
+    [int]$DurationSeconds = 18,
+    [string]$FfmpegPath
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$packageName = 'com.codingbr.snapdragonweblab'
+$activityName = "$packageName/.MainActivity"
+$debugAction = "$packageName.DEBUG_CONNECT"
+$inputExtra = 'debug_input_endpoint'
+$outputExtra = 'debug_output_endpoint'
+
+function Test-PrivateIPv4([string]$Address) {
+    $parsed = $null
+    if (-not [System.Net.IPAddress]::TryParse($Address, [ref]$parsed) -or
+        $parsed.AddressFamily -ne [System.Net.Sockets.AddressFamily]::InterNetwork) { return $false }
+    $octets = $Address.Split('.') | ForEach-Object { [int]$_ }
+    return $octets[0] -eq 10 -or
+        ($octets[0] -eq 172 -and $octets[1] -ge 16 -and $octets[1] -le 31) -or
+        ($octets[0] -eq 192 -and $octets[1] -eq 168)
+}
+
+function Invoke-Adb([string[]]$Arguments) {
+    $adbArguments = @()
+    if ($Serial) { $adbArguments += @('-s', $Serial) }
+    $adbArguments += $Arguments
+    $output = & adb @adbArguments 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        throw "ADB failed ($LASTEXITCODE): $($output -join "`n")"
+    }
+    return ($output | ForEach-Object { $_.ToString() }) -join "`n"
+}
+
+function Assert-PhoneUnlocked {
+    $windowState = Invoke-Adb @('shell', 'dumpsys', 'window')
+    if ($windowState -match 'mDreamingLockscreen=true|mShowingLockscreen=true') {
+        throw 'NX809J is locked. Unlock it manually, open Snapdragon Webcam Lab, and rerun this synthetic test.'
+    }
+    if ($windowState -notmatch 'mDreamingLockscreen=false|mShowingLockscreen=false') {
+        throw 'Could not verify that NX809J is unlocked; refusing to start the Activity.'
+    }
+}
+
+function Stop-ProcessTree([int]$RootProcessId) {
+    $childProcesses = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $RootProcessId" -ErrorAction SilentlyContinue)
+    foreach ($child in $childProcesses) {
+        if ($child.Name -ieq 'ffmpeg.exe') {
+            Stop-Process -Id $child.ProcessId -Force -ErrorAction SilentlyContinue
+        }
+    }
+    Stop-Process -Id $RootProcessId -Force -ErrorAction SilentlyContinue
+}
+
+if (-not (Test-PrivateIPv4 $PcAddress)) {
+    throw 'PcAddress must be the PC RFC1918 IPv4 address reachable by the phone.'
+}
+if ($InputPort -eq $OutputPort) { throw 'InputPort and OutputPort must be different.' }
+if (-not (Get-Command adb -ErrorAction SilentlyContinue)) { throw 'ADB was not found in PATH.' }
+if (-not $FfmpegPath) {
+    $ffmpegCommand = Get-Command ffmpeg -ErrorAction SilentlyContinue
+    if ($ffmpegCommand) { $FfmpegPath = $ffmpegCommand.Source }
+}
+if (-not $FfmpegPath -or -not (Test-Path -LiteralPath $FfmpegPath -PathType Leaf)) {
+    throw 'FFmpeg was not found. Install a build with SRT and H.264 support or pass -FfmpegPath.'
+}
+
+$devicesOutput = & adb devices
+if ($LASTEXITCODE -ne 0) { throw 'Could not list ADB devices.' }
+$connectedSerials = @($devicesOutput | Where-Object { $_ -match '^\S+\s+device$' } | ForEach-Object { ($_ -split '\s+')[0] })
+if (-not $Serial) {
+    if ($connectedSerials.Count -ne 1) {
+        throw "Connect exactly one authorized device or pass -Serial. Found $($connectedSerials.Count)."
+    }
+    $Serial = $connectedSerials[0]
+} elseif ($Serial -notin $connectedSerials) {
+    throw "ADB device '$Serial' is not connected and authorized."
+}
+
+Assert-PhoneUnlocked
+$packageInfo = Invoke-Adb @('shell', 'dumpsys', 'package', $packageName)
+if ($packageInfo -notmatch 'versionName=0\.9\.0' -or $packageInfo -notmatch 'versionCode=18') {
+    throw 'Install Snapdragon Webcam Lab 0.9.0 before this test.'
+}
+[void](Invoke-Adb @('shell', 'run-as', $packageName, 'id'))
+
+$testDirectory = Join-Path $env:TEMP ("snapdragon-roundtrip-" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $testDirectory | Out-Null
+$agentScript = Join-Path $PSScriptRoot 'pc_agent.ps1'
+$receiverUrl = "srt://${PcAddress}:${OutputPort}?mode=listener&latency=120000&payload_size=1316&transtype=live&messageapi=1"
+$inputUrl = "srt://${PcAddress}:${InputPort}?mode=caller"
+$outputUrl = "srt://${PcAddress}:${OutputPort}?mode=caller"
+$receiverStdout = Join-Path $testDirectory 'return.stdout.log'
+$receiverStderr = Join-Path $testDirectory 'return.stderr.log'
+$agentStdout = Join-Path $testDirectory 'agent.stdout.log'
+$agentStderr = Join-Path $testDirectory 'agent.stderr.log'
+$diagnosticsPath = Join-Path $testDirectory 'phone.srt_diagnostics.log'
+$receiver = $null
+$agent = $null
+$success = $false
+
+try {
+    Write-Host "Local synthetic-only test; no webcam or phone screen capture. Logs: $testDirectory"
+    $receiverArguments = @(
+        '-hide_banner', '-loglevel', 'info', '-i', $receiverUrl,
+        '-t', "$DurationSeconds", '-an', '-f', 'null', 'NUL'
+    )
+    $receiver = Start-Process -FilePath $FfmpegPath -ArgumentList $receiverArguments -WindowStyle Hidden `
+        -RedirectStandardOutput $receiverStdout -RedirectStandardError $receiverStderr -PassThru
+    Start-Sleep -Seconds 2
+    $receiver.Refresh()
+    if ($receiver.HasExited) { throw "FFmpeg return listener exited early. See $receiverStderr" }
+
+    $agentArguments = @(
+        '-NoProfile', '-File', $agentScript,
+        '-Mode', 'synthetic', '-TransportMode', 'listener',
+        '-BindAddress', $PcAddress, '-Port', "$InputPort"
+    )
+    $agent = Start-Process -FilePath 'powershell.exe' -ArgumentList $agentArguments -WindowStyle Hidden `
+        -RedirectStandardOutput $agentStdout -RedirectStandardError $agentStderr -PassThru
+    Start-Sleep -Seconds 2
+    $agent.Refresh()
+    if ($agent.HasExited) { throw "PC synthetic source exited early. See $agentStderr" }
+
+    Assert-PhoneUnlocked
+    $remoteCommand = "am start -n $activityName -a $debugAction --es $inputExtra '$inputUrl' --es $outputExtra '$outputUrl'"
+    [void](Invoke-Adb @('shell', $remoteCommand))
+
+    $waitMilliseconds = ($DurationSeconds + 30) * 1000
+    if (-not $receiver.WaitForExit($waitMilliseconds)) {
+        throw "Return receiver did not finish within $($DurationSeconds + 30) seconds."
+    }
+    $receiver.Refresh()
+    if ($receiver.ExitCode -ne 0) { throw "FFmpeg return receiver failed with exit code $($receiver.ExitCode)." }
+    Start-Sleep -Seconds 1
+
+    $phoneDiagnostics = Invoke-Adb @('shell', 'run-as', $packageName, 'cat', 'files/srt_diagnostics.log')
+    Set-Content -LiteralPath $diagnosticsPath -Value $phoneDiagnostics -Encoding UTF8
+    $returnLog = Get-Content -LiteralPath $receiverStderr -Raw
+    $inputOpenSeen = $phoneDiagnostics -match "open_begin mode=caller .*port=$InputPort"
+    $inputVideoSeen = $phoneDiagnostics -match 'input_video_size=\d+x\d+'
+    $timingSeen = $phoneDiagnostics -match 'frame_timing .*texture_update_samples=\d+'
+    $frameMatches = [regex]::Matches($returnLog, 'frame=\s*(\d+)')
+    $returnedFrames = if ($frameMatches.Count) { [int]$frameMatches[$frameMatches.Count - 1].Groups[1].Value } else { 0 }
+
+    Write-Host "Phone input caller connected: $inputOpenSeen"
+    Write-Host "Phone decoded video dimensions: $inputVideoSeen"
+    Write-Host "Local EGL timing sample logged: $timingSeen"
+    Write-Host "Frames received by PC return listener: $returnedFrames"
+    Write-Host "Phone diagnostics: $diagnosticsPath"
+    Write-Host "FFmpeg return log: $receiverStderr"
+    if (-not $inputOpenSeen -or -not $inputVideoSeen -or -not $timingSeen -or $returnedFrames -le 0) {
+        throw 'The synthetic round-trip did not meet all evidence checks; inspect the local logs before retrying.'
+    }
+    $success = $true
+} finally {
+    if ($receiver -and -not $receiver.HasExited) {
+        Stop-Process -Id $receiver.Id -Force -ErrorAction SilentlyContinue
+    }
+    if ($agent -and -not $agent.HasExited) {
+        Stop-ProcessTree -RootProcessId $agent.Id
+    }
+}
+
+if ($success) { Write-Host 'Synthetic round-trip completed successfully.' }
