@@ -107,6 +107,7 @@ $agentStderr = Join-Path $testDirectory 'agent.stderr.log'
 $diagnosticsPath = Join-Path $testDirectory 'phone.srt_diagnostics.log'
 $receiver = $null
 $agent = $null
+$activityStarted = $false
 $success = $false
 
 try {
@@ -135,6 +136,7 @@ try {
     Assert-PhoneUnlocked
     $remoteCommand = "am start -n $activityName -a $debugAction --es $inputExtra '$inputUrl' --es $outputExtra '$outputUrl'"
     [void](Invoke-Adb @('shell', $remoteCommand))
+    $activityStarted = $true
 
     $waitMilliseconds = ($DurationSeconds + 30) * 1000
     if (-not $receiver.WaitForExit($waitMilliseconds)) {
@@ -164,6 +166,9 @@ try {
     }
     $success = $true
 } finally {
+    if ($activityStarted) {
+        try { [void](Invoke-Adb @('shell', 'am', 'force-stop', $packageName)) } catch { }
+    }
     if ($receiver -and -not $receiver.HasExited) {
         Stop-Process -Id $receiver.Id -Force -ErrorAction SilentlyContinue
     }
