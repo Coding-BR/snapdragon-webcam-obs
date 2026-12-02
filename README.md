@@ -43,7 +43,7 @@ powershell.exe -NoProfile -File .\tools\pc_agent.ps1 -Mode synthetic -PhoneAddre
 
 O agente foi verificado no Windows PowerShell 5.1, incluído no Windows, e no PowerShell 7.
 
-O modo `synthetic` envia um padrão de teste 1280×720/30 com H.264 por MPEG-TS/SRT. Pare com `Ctrl+C` ou limite o ensaio com `-RunDurationSeconds 10`. Para consultar os modos publicados por um dispositivo DirectShow, use `-Mode formats -DeviceName 'NOME_EXIBIDO'`. A câmera pode ser iniciada com `-Mode camera -DeviceName 'NOME_EXIBIDO' -PhoneAddress 'IP_PRIVADO_DO_TELEFONE'`; a EMEET S600L ainda não está disponível, então esse caminho permanece sem validação física.
+O modo `synthetic` envia um padrão de teste 1280×720/30 com H.264 por MPEG-TS/SRT. Pare com `Ctrl+C` ou limite o ensaio com `-RunDurationSeconds 10`. `-Mode devices` mostra nomes e IDs locais calculados por hash do moniker, sem exibir o identificador bruto. Consulte formatos com `-Mode formats -DeviceId 'cam-…'`; inicie a câmera com `-Mode camera -DeviceId 'cam-…' -PhoneAddress 'IP_PRIVADO_DO_TELEFONE'`. Também é possível selecionar pelo nome se ele for único. A EMEET S600L ainda não está disponível, então captura, formatos e estabilidade física seguem sem validação.
 
 O FFmpeg precisa incluir SRT e `libx264` ou `h264_mf`. O modo `doctor` confere esses recursos; `devices` apenas enumera fontes. O agente não inclui nem redistribui FFmpeg. Se o Firewall bloquear a rede, o script informa o limite e não cria regras automaticamente.
 

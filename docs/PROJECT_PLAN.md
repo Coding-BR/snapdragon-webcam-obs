@@ -67,7 +67,7 @@ O trabalho deve seguir M1 antes de fixar a arquitetura do agente em M2. M2 e M3 
 ### M2 — Agente Windows e captura da webcam
 
 - [x] **WIN-01** Definir o formato do agente Windows (serviço/CLI e interface local) e como ele inicia, para e expõe estado sem exigir conta ou nuvem. Evidência: CLI PowerShell com modos `doctor/devices/formats/synthetic/camera`, estado no terminal e encerramento por `Ctrl+C` ou duração limitada; [TEST_RESULTS.md](TEST_RESULTS.md).
-- [ ] **WIN-02** Enumerar dispositivos UVC no Windows com identificadores estáveis; permitir selecionar a S600L sem publicar número de série.
+- [ ] **WIN-02** Enumerar dispositivos UVC no Windows com identificadores estáveis; permitir selecionar a S600L sem publicar número de série. A enumeração já gera hash local do moniker e foi exercitada na câmera virtual do OBS; falta validar a S600L e seus modos. Consulte [TEST_RESULTS.md](TEST_RESULTS.md).
 - [ ] **WIN-03** Enumerar formatos, resoluções e FPS anunciados e distinguir modo pedido do modo realmente negociado.
 - [ ] **WIN-04** Capturar vídeo via API Windows validada (Media Foundation/Source Reader ou backend escolhido na M1), com timestamps monotônicos e encerramento/liberação corretos.
 - [ ] **WIN-05** Receber e decodificar MJPEG quando necessário; preservar as amostras originais em testes locais e validar matriz/faixa de cor.
