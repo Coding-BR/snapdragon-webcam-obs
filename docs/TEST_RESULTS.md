@@ -19,7 +19,7 @@ Data: 2026-12-02
 ## Correção do escopo — 2026-12-02
 
 - **ARCH-01/02/03** — Fluxo confirmado pelo usuário: webcam USB no PC; telefone processa o fluxo recebido do PC; saída volta ao PC/OBS. O PDF V3 foi conferido integralmente e suas metas foram mantidas, com a captura e os controles da câmera movidos para Windows.
-- **Limitação atual** — Não há implementação nem evidência de rede no fluxo acordado. A webcam S600L não está disponível. Próximo marco é SPIKE-01 a SPIKE-07 com fonte sintética.
+- **Limitação registrada na época** — Ainda não havia implementação nem evidência de rede no fluxo acordado. A webcam S600L não está disponível. O próximo marco continua sendo SPIKE-01 a SPIKE-07 com fonte sintética.
 
 ## AND-01 — Remoção da câmera do telefone — 2026-12-02
 
@@ -34,3 +34,12 @@ Data: 2026-12-02
 - **Resultado limitado** — Um SRT listener local no PC aceitou tráfego de teste loopback por cerca de 3,1 s. Nenhum padrão foi confirmado visualmente no REDMAGIC; portanto a recepção pelo telefone e o round-trip ao OBS seguem pendentes.
 - **Bloqueio observado** — O Windows tem regras inbound de bloqueio para o executável FFmpeg de teste no perfil Público. Nenhuma regra foi aberta nem o perfil de rede foi alterado. A regra temporária restrita ao IP do telefone e UDP 9998 aguarda autorização do usuário.
 - **Limpeza** — O APK da demo foi removido do telefone. Os arquivos de teste permanecem na pasta local ignorada `/tmp/`. A remoção das duas regras inbound `Block` geradas para o executável FFmpeg retornou `Acesso negado` porque o shell não é administrador; as regras continuam bloqueando esse executável, e nenhuma exceção permissiva foi criada.
+
+## AND-02/03 — Protótipo de entrada SRT — 2026-12-02
+
+- **Dependência** — `srtdroid 1.10.1` não compila com `compileSdk 36` porque exige API 37. Fixada provisoriamente a versão `1.9.5`, mantendo o build no SDK 36 e no NX809J/API 36.
+- **Build** — `:app:assembleDebug` concluiu com AGP 8.13.2, Kotlin 2.2.20, JDK 21 e Android SDK 36. APK 0.2.0, SHA-256 `3730875FB31ABCF0151C483649ADB1757975DF2F9E3DFC11743AD8690A78C726`.
+- **Instalação** — `adb install -r` retornou `Success`; o pacote `com.codingbr.snapdragonweblab` instalou e `MainActivity` apareceu como atividade retomada no NX809J (API 36). A consulta de logcat não encontrou exceção fatal do pacote durante a amostragem.
+- **Manifesto** — Contém `INTERNET`; não contém permissão `CAMERA` nem requisito de câmera.
+- **Inspeção de tela** — Captura e hierarquia mostraram `NotificationShade`/tela de bloqueio (`mDreamingLockscreen=true`), não a interface do app. Não foi tentado desbloquear o aparelho; inspeção visual fica pendente.
+- **Limite da evidência** — Nenhum datagrama/fluxo SRT foi recebido pelo telefone e nenhuma imagem retornou ao OBS. Não houve alteração de firewall. O backend e a dependência continuam candidatos; M1, AND-02 e AND-03 permanecem desmarcados até o teste de rede e vídeo.

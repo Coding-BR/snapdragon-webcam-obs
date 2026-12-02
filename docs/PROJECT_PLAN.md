@@ -6,7 +6,9 @@ Este é o checklist oficial do projeto. Ele combina os requisitos aproveitáveis
 
 - Arquitetura do produto e especificação V3 revisadas e reconciliadas: concluído.
 - Protótipo Camera2 anterior: compilado e instalado como experimento, mas obsoleto para o fluxo acordado. Não conta como captura, processamento ou transmissão do MVP.
-- Próximo marco: prova de transporte sintético PC → Android → PC/OBS, antes de reescrever o app Android.
+- Receptor SRT Android provisório: `srtdroid 1.9.5`; `assembleDebug` passou no SDK 36 e o APK foi instalado no NX809J. A interface não pôde ser inspecionada porque o telefone estava bloqueado; nenhum fluxo SRT real foi recebido. Isso não conclui M1 nem AND-02.
+- Progresso rastreável: **4 de 87 tarefas concluídas**. M0: 3/5; M1: 0/7; M2: 0/9; M3: 1/10; M4: 0/6; M5: 0/6; M6: 0/8; M7: 0/6; M8: 0/8; M9: 0/7; M10: 0/8; M11: 0/7.
+- Próximo passo: concluir a prova sintética PC → Android → OBS em M1. Depois, desenvolver o agente Windows e o pipeline Android em M2–M3; avançar para OBS/áudio, filtros, efeitos faciais 2D, IA opcional, efeitos 3D e acabamento; por fim validar controles e hardware quando a S600L estiver disponível.
 - Webcam EMEET S600L ainda não disponível. Etapas com equipamento físico ficam pendentes até ela estar disponível; o restante deve avançar com padrões de vídeo sintéticos.
 
 ## Regras de acompanhamento
@@ -117,7 +119,20 @@ Este é o checklist oficial do projeto. Ele combina os requisitos aproveitáveis
 
 **Saída de M7:** IA opcional local, licenciada e medida, com modo sem IA sempre operacional.
 
-### M8 — Controles da S600L no PC
+### M8 — Efeitos faciais 3D e avatar
+
+- [ ] **FX3D-01** Auditar renderer (Filament ou OpenGL ES existente), suporte GLB/glTF, dependências, licenças, limites de textura/geometria e custo térmico.
+- [ ] **FX3D-02** Implementar importação local validada de GLB, materiais e texturas; limitar tamanho/complexidade, tratar erro e manter os assets no dispositivo.
+- [ ] **FX3D-03** Ancorar pose 3D aos landmarks e à matriz facial; calibrar escala, crop, rotação, espelhamento e profundidade estimada sem tratá-la como medida física.
+- [ ] **FX3D-04** Renderizar máscara/objeto 3D e avatar completo da cabeça; suportar expressão/blendshapes somente quando o asset e backend fornecerem esses dados.
+- [ ] **FX3D-05** Expor olhos e boca reais de forma independente, recortados por contornos rastreados, com margem, suavização e fallback protegido.
+- [ ] **FX3D-06** Integrar troca de efeitos, assets, fundo e perfis sem interromper o fluxo; em múltiplos rostos, permitir cobrir todos ou bloquear a saída até selecionar o alvo.
+- [ ] **FX3D-07** Aplicar a política fail-closed a todos os efeitos 2D/3D: rastreamento ausente, vencido ou inválido nunca libera quadro cru.
+- [ ] **FX3D-08** Validar fala, piscadas, óculos, barba, oclusão, rotação, pouca luz e múltiplas pessoas; inspecionar quadro a quadro a saída efetivamente recebida pelo OBS.
+
+**Saída de M8:** modos 3D/ avatar funcionam no vídeo enviado ao OBS e mantêm a proteção durante falhas de rastreamento.
+
+### M9 — Controles da S600L no PC
 
 - [ ] **CTRL-01** Com a S600L conectada ao PC, registrar VID/PID, revisão, velocidade USB, interfaces UVC/HID/UAC, endpoints, modos e controles; mascarar serial.
 - [ ] **CTRL-02** Consultar suporte/faixas/defaults de controles UVC antes de exibi-los; não assumir unidades nem controles disponíveis.
@@ -129,7 +144,7 @@ Este é o checklist oficial do projeto. Ele combina os requisitos aproveitáveis
 
 **Saída de M8:** controles e luz funcionam pelo PC em escopo documentado, sem firmware alterado.
 
-### M9 — Validação física e metas de desempenho
+### M10 — Validação física e metas de desempenho
 
 - [ ] **HW-01** Com a S600L disponível, validar cabo, USB host do PC, descritores e estabilidade; a webcam continua conectada somente ao PC.
 - [ ] **HW-02** Medir modos realmente negociados, incluindo 1080p30/60 MJPEG e 4K30 quando anunciados; registrar YUY2 e limite de largura de banda.
@@ -140,7 +155,7 @@ Este é o checklist oficial do projeto. Ele combina os requisitos aproveitáveis
 - [ ] **HW-07** Executar duração com filtros, segmentação e efeitos ativos; registrar FPS, latência, picos térmicos, memória, falhas e retomada.
 - [ ] **HW-08** Se S600L estiver indisponível, manter HW-01–08 pendentes e publicar apenas os resultados sintéticos/telefone, identificados como tais.
 
-### M10 — Produto, documentação e publicação
+### M11 — Produto, documentação e publicação
 
 - [ ] **REL-01** Remover código morto Camera2/UVC-Android, permissões e dependências que não fazem parte da arquitetura final.
 - [ ] **REL-02** Preparar distribuição do agente Windows e do APK ARM64, configuração inicial, logs e instruções de rede local.
@@ -150,7 +165,7 @@ Este é o checklist oficial do projeto. Ele combina os requisitos aproveitáveis
 - [ ] **REL-06** Publicar código, releases e relatórios sem rostos, áudios, serial, IP público, credenciais ou dados privados.
 - [ ] **REL-07** Conferir que os critérios M0–M10 e limitações de hardware estejam refletidos no README antes de declarar o aplicativo completo.
 
-**Definição de concluído do produto:** M1–M7 e M10 aprovados, integração OBS/áudio utilizável, critérios de proteção facial aprovados se o modo protegido for oferecido, e M8–M9 aprovados quando a S600L estiver disponível. Relatórios devem separar o que foi demonstrado sinteticamente do que foi validado no hardware físico.
+**Definição de concluído do produto:** M1–M8 e M11 aprovados, integração OBS/áudio utilizável, critérios de proteção facial 2D/3D aprovados se esses modos forem oferecidos, e M9–M10 aprovados quando a S600L estiver disponível. Relatórios devem separar o que foi demonstrado sinteticamente do que foi validado no hardware físico.
 
 ## Protocolo de medição
 

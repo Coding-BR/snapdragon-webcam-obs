@@ -24,3 +24,10 @@ android {
         jvmTarget = "17"
     }
 }
+
+dependencies {
+    implementation("androidx.media3:media3-exoplayer:1.11.1")
+    implementation("androidx.media3:media3-ui:1.11.1")
+    // 1.10.x raises minCompileSdk to API 37; keep API 36 build/device support.
+    implementation("io.github.thibaultbee.srtdroid:srtdroid-core:1.9.5")
+}

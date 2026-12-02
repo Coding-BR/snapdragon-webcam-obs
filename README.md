@@ -4,9 +4,9 @@ Projeto para usar a EMEET S600L ligada por USB ao PC, enviar o vídeo ao REDMAGI
 
 ## Estado
 
-O plano oficial está em [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md) e a arquitetura acordada em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). O próximo trabalho é comprovar o transporte de vídeo sintético PC → Android → OBS.
+O plano oficial com 87 tarefas marcáveis está em [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md); a arquitetura está em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). No momento, 4/87 tarefas têm evidência suficiente para serem marcadas como concluídas. O próximo trabalho é comprovar vídeo sintético PC → Android → OBS.
 
-Ainda não há implementação funcional do fluxo final. A webcam S600L também não está disponível para validação física. Os números do protótipo Camera2 estão preservados como evidência histórica, sem representar desempenho do produto.
+Há um receptor SRT Android provisório que compila e foi instalado no NX809J, mas sua recepção de rede e o retorno ao OBS ainda não foram demonstrados. A webcam S600L também não está disponível para validação física. Os números do protótipo Camera2 estão preservados como evidência histórica, sem representar desempenho do produto.
 
 ## Arquitetura-alvo
 
@@ -19,7 +19,7 @@ O plano inclui modo sem IA, filtros GPU, perfis, efeitos faciais, proteção con
 
 ## Histórico do protótipo antigo
 
-O protótipo Camera2 foi removido em `AND-01`. O APK atual não pede a permissão `CAMERA` e exibe o estado de espera pelo agente Windows. Ainda não recebe nem processa vídeo.
+O protótipo Camera2 foi removido em `AND-01`. O APK não pede a permissão `CAMERA`; contém uma tela de conexão e um receptor SRT experimental. Ainda não há prova de recepção, processamento ou retorno de vídeo pelo fluxo de rede.
 
 ## Construção
 
@@ -29,4 +29,4 @@ O app pode ser compilado com JDK 17+ e Android SDK 36:
 .\gradlew.bat assembleDebug
 ```
 
-O build atual valida a tela Android e o manifesto sem câmera; não valida ainda a conexão PC–telefone nem o processamento. Instruções finais de instalação serão publicadas em `REL-04`.
+O build atual valida a compilação e o manifesto sem câmera; não valida ainda a conexão PC–telefone nem o processamento. Instruções finais de instalação serão publicadas em `REL-04`.
