@@ -36,10 +36,12 @@ O build atual valida a compilação, as dependências e o manifesto sem câmera;
 O agente inicial é um CLI PowerShell que usa um FFmpeg instalado no PC. Não requer conta ou serviço em nuvem e não altera o Firewall. O REDMAGIC deve estar na mesma rede; configure o receptor do app como listener SRT na porta 9998 e use o IP privado do telefone como destino:
 
 ```powershell
-pwsh -NoProfile -File .\tools\pc_agent.ps1 -Mode doctor
-pwsh -NoProfile -File .\tools\pc_agent.ps1 -Mode devices
-pwsh -NoProfile -File .\tools\pc_agent.ps1 -Mode synthetic -PhoneAddress 'IP_PRIVADO_DO_TELEFONE' -Port 9998
+powershell.exe -NoProfile -File .\tools\pc_agent.ps1 -Mode doctor
+powershell.exe -NoProfile -File .\tools\pc_agent.ps1 -Mode devices
+powershell.exe -NoProfile -File .\tools\pc_agent.ps1 -Mode synthetic -PhoneAddress 'IP_PRIVADO_DO_TELEFONE' -Port 9998
 ```
+
+O agente foi verificado no Windows PowerShell 5.1, incluído no Windows, e no PowerShell 7.
 
 O modo `synthetic` envia um padrão de teste 1280×720/30 com H.264 por MPEG-TS/SRT. Pare com `Ctrl+C` ou limite o ensaio com `-RunDurationSeconds 10`. Para consultar os modos publicados por um dispositivo DirectShow, use `-Mode formats -DeviceName 'NOME_EXIBIDO'`. A câmera pode ser iniciada com `-Mode camera -DeviceName 'NOME_EXIBIDO' -PhoneAddress 'IP_PRIVADO_DO_TELEFONE'`; a EMEET S600L ainda não está disponível, então esse caminho permanece sem validação física.
 
