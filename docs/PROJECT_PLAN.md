@@ -6,7 +6,8 @@ Este é o checklist oficial do projeto. Ele combina os requisitos aproveitáveis
 
 - Arquitetura do produto e especificação V3 revisadas e reconciliadas: concluído.
 - Protótipo Camera2 anterior: compilado e instalado como experimento, mas obsoleto para o fluxo acordado. Não conta como captura, processamento ou transmissão do MVP.
-- Receptor SRT Android provisório: `srtdroid 1.9.5`; `assembleDebug` passou no SDK 36 e o APK foi instalado no NX809J. A interface não pôde ser inspecionada porque o telefone estava bloqueado; nenhum fluxo SRT real foi recebido. Isso não conclui M1 nem AND-02.
+- Receptor SRT Android provisório: `srtdroid 1.9.5`; `assembleDebug` passou no SDK 36 e o APK foi instalado no NX809J. A interface não pôde ser inspecionada porque o telefone estava bloqueado; nenhum fluxo SRT real foi recebido. Isso não conclui M1 nem AND-02/03.
+- Transporte candidato: `srtdroid` cobre a recepção SRT em baixo nível; StreamPack fornece saída ao vivo e aceita fontes de vídeo Surface, adequadas em princípio a uma textura processada por EGL/GLES. A documentação do StreamPack não comprova compatibilidade com as versões Gradle/SDK deste app nem o fluxo real no NX809J; avaliar sem adicionar a dependência ao produto até passar esse gate.
 - Progresso rastreável: **5 de 87 tarefas concluídas**. M0: 3/5; M1: 1/7; M2: 0/9; M3: 1/10; M4: 0/6; M5: 0/6; M6: 0/8; M7: 0/6; M8: 0/8; M9: 0/7; M10: 0/8; M11: 0/7.
 - Próximo passo: concluir a prova sintética PC → Android → OBS em M1. Depois, desenvolver o agente Windows e o pipeline Android em M2–M3; avançar para OBS/áudio, filtros, efeitos faciais 2D, IA opcional, efeitos 3D e acabamento; por fim validar controles e hardware quando a S600L estiver disponível.
 - Webcam EMEET S600L ainda não disponível. Etapas com equipamento físico ficam pendentes até ela estar disponível; o restante deve avançar com padrões de vídeo sintéticos.
@@ -38,7 +39,7 @@ Este é o checklist oficial do projeto. Ele combina os requisitos aproveitáveis
 - [ ] **SPIKE-02** Comparar WebRTC para PC → Android com SRT/MPEG-TS recebido no Android. Medir decodificação em Surface/texture, cópias, latência, reconexão, uso de CPU e estabilidade.
 - [ ] **SPIKE-03** No Android, receber os quadros sintéticos, aplicar um shader de identidade e codificar H.264 por hardware.
 - [ ] **SPIKE-04** Enviar o vídeo processado ao OBS no PC; verificar a fonte em cena, timestamps, resolução, FPS e recuperação após queda de rede.
-- [ ] **SPIKE-05** Comparar SRT e uma alternativa WebRTC/RTMP para Android → PC/OBS. Não assumir que RootEncoder recebe SRT: a documentação atual indica publicação SRT, enquanto a recepção exige outro componente.
+- [ ] **SPIKE-05** Comparar SRT e uma alternativa WebRTC/RTMP para Android → PC/OBS. Avaliar StreamPack como emissor SRT/TS com fonte Surface processada; confirmar compatibilidade no build e no aparelho. Não assumir que RootEncoder recebe SRT: o mantenedor confirma suporte apenas a envio, enquanto recepção exige outro componente.
 - [ ] **SPIKE-06** Validar áudio de referência e escolher uma destas rotas: áudio UAC do PC transportado pelo telefone ou áudio mantido no PC/OBS com compensação medida.
 - [ ] **SPIKE-07** Escolher e fixar dependências por versão e licença. Guardar um relatório curto com resultado, limitações e decisão, incluindo uma alternativa caso a rota escolhida falhe.
 
@@ -142,7 +143,7 @@ Este é o checklist oficial do projeto. Ele combina os requisitos aproveitáveis
 - [ ] **CTRL-06** Implementar ajuste automático opcional e lento (intervalos iniciais 0,5–2 s), com histerese, trava manual e fallback que mantém a transmissão.
 - [ ] **CTRL-07** Validar perfis Original, Natural, Pouca luz, Estúdio e Manual na câmera real e registrar controles ausentes.
 
-**Saída de M8:** controles e luz funcionam pelo PC em escopo documentado, sem firmware alterado.
+**Saída de M9:** controles e luz funcionam pelo PC em escopo documentado, sem firmware alterado.
 
 ### M10 — Validação física e metas de desempenho
 
@@ -155,6 +156,8 @@ Este é o checklist oficial do projeto. Ele combina os requisitos aproveitáveis
 - [ ] **HW-07** Executar duração com filtros, segmentação e efeitos ativos; registrar FPS, latência, picos térmicos, memória, falhas e retomada.
 - [ ] **HW-08** Se S600L estiver indisponível, manter HW-01–08 pendentes e publicar apenas os resultados sintéticos/telefone, identificados como tais.
 
+**Saída de M10:** metas físicas e de desempenho foram medidas com a webcam ligada somente ao PC; se a S600L continuar indisponível, HW-01–08 permanecem explicitamente pendentes.
+
 ### M11 — Produto, documentação e publicação
 
 - [ ] **REL-01** Remover código morto Camera2/UVC-Android, permissões e dependências que não fazem parte da arquitetura final.
@@ -165,7 +168,7 @@ Este é o checklist oficial do projeto. Ele combina os requisitos aproveitáveis
 - [ ] **REL-06** Publicar código, releases e relatórios sem rostos, áudios, serial, IP público, credenciais ou dados privados.
 - [ ] **REL-07** Conferir que os critérios M0–M10 e limitações de hardware estejam refletidos no README antes de declarar o aplicativo completo.
 
-**Definição de concluído do produto:** M1–M8 e M11 aprovados, integração OBS/áudio utilizável, critérios de proteção facial 2D/3D aprovados se esses modos forem oferecidos, e M9–M10 aprovados quando a S600L estiver disponível. Relatórios devem separar o que foi demonstrado sinteticamente do que foi validado no hardware físico.
+**Definição de concluído do produto:** o fluxo de software PC → Android → PC/OBS, integração OBS/áudio, processamento e modos de proteção oferecidos passam por M1–M8 e M11. O suporte declarado à EMEET S600L e a conclusão física do projeto também exigem M9–M10 quando a câmera estiver disponível. Até lá, publicar separadamente o que foi demonstrado sinteticamente, no telefone e no hardware físico.
 
 ## Protocolo de medição
 

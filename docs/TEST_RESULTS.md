@@ -58,3 +58,9 @@ Data: 2026-12-02
 - **Instalação** — APK 0.3.0 (`versionCode=3`) instalado no NX809J/API 36 com `adb install -r` (`Success`). `MainActivity` foi iniciada e consta como resumed; o foco continua no bloqueio do sistema (`NotificationShade`, `mDreamingLockscreen=true`). SHA-256: `2DCDE045CE5DA362FA062DAEF6F92DDD0835678481B469D87FF8DBE8B06FE113`.
 - **Manifesto** — Inclui `INTERNET`; não inclui `CAMERA`, hardware de câmera nem `ACCESS_LOCAL_NETWORK`.
 - **Limite da evidência** — A API compila e instala, mas não há teste SRT real no NX809J, inspeção visual dos botões, decodificação pelo Media3 no aparelho ou retorno ao OBS. AND-02 e AND-03 permanecem pendentes.
+
+## Pesquisa de saída Android → OBS — 2026-12-02
+
+- **StreamPack** — A documentação oficial descreve streamers SRT e fontes de vídeo customizadas por `Surface`; informa que uma fonte customizada de vídeo por `ByteBuffer` não é utilizável em streamer. Isso faz do StreamPack um candidato para enviar a textura EGL/GLES processada ao encoder e ao OBS, sem provar compatibilidade com este app. Fontes: [StreamPack: custom sources](https://thibaultbee.github.io/StreamPack/use_cases/CustomSources/) e [StreamPack: streamers](https://thibaultbee.github.io/StreamPack/advanced/Streamers/).
+- **RootEncoder** — O mantenedor respondeu que a biblioteca suporta somente envio SRT, sem modo listener ou recepção/playback; portanto não substitui o receptor `srtdroid` na perna PC → Android. Fonte: [discussão oficial do mantenedor](https://github.com/pedroSG94/RootEncoder/discussions/1979).
+- **Decisão provisória** — manter `srtdroid 1.9.5` como candidato de entrada; avaliar StreamPack como candidato de saída. Não adicionar a dependência nem marcar SPIKE-05 até confirmar compatibilidade de Gradle/SDK, configurar uma fonte Surface sem abrir a câmera do telefone e testar a recepção pelo OBS no fluxo sintético.

@@ -20,7 +20,7 @@ A webcam externa conecta somente ao PC. O agente Windows enumera e captura a câ
 | Privacidade | Confirmado | Fluxo local; sem upload para nuvem como requisito de execução. |
 | Captura no Windows | Candidato | Media Foundation/Source Reader oferece enumeração e amostras de dispositivos UVC; validar modos e controles da S600L. |
 | Entrada de vídeo no Android | Em avaliação | Comparar WebRTC e MPEG-TS/SRT. O receptor provisório agora compila nos modos SRT caller e listener; nenhum deles foi validado no telefone. |
-| Saída Android → OBS | Em avaliação | SRT é candidato: OBS documenta entrada MPEG-TS como Media Source listener/caller conforme o lado. |
+| Saída Android → OBS | Em avaliação | SRT/MPEG-TS é candidato para o OBS. StreamPack é candidato para codificação/emissão com uma fonte customizada Surface; ainda falta comprovar compatibilidade com o build deste app e testar no NX809J. |
 | Áudio | Em avaliação | Preferir áudio UAC capturado pelo PC; provar transporte e sincronismo ou manter áudio no PC com compensação. |
 | Interface Windows | Em aberto | Escolher agente local + interface após a prova de transporte. |
 
@@ -28,7 +28,7 @@ A webcam externa conecta somente ao PC. O agente Windows enumera e captura a câ
 
 Não assumir que SRT é bidirecional no mesmo aplicativo Android. `srtdroid` expõe socket de baixo nível com `bind/listen/accept`, além de `connect`, `send` e `recv`, então a perna PC → Android pode testar o telefone como listener e o PC como caller. Isso evita abrir um listener SRT no Windows para essa perna, mas ainda não foi testado no aparelho. O código Android e o gerador sintético suportam os dois papéis como candidatos.
 
-A saída Android → OBS permanece aberta. RootEncoder documenta publicação SRT, mas não recepção/listener; um listener de saída Android exigiria validar o transporte e a multiplexação MPEG-TS. Não fixar protocolo de saída antes do teste M1 e da integração OBS.
+A saída Android → OBS permanece aberta. StreamPack documenta streamers SRT e fontes de vídeo customizadas que alimentam o encoder por `Surface`; vídeo customizado por `ByteBuffer` não é suportado no streamer. Isso combina em princípio com a saída EGL/GLES do pipeline, mas a versão atual do SDK ainda precisa compilar no Gradle/SDK deste app e funcionar no NX809J. RootEncoder não oferece recepção SRT/listener segundo seu mantenedor; não usá-lo para a entrada Android. Não fixar protocolo de saída antes do teste M1 e da integração OBS.
 
 Hipótese inicial a medir: entrada PC → Android por WebRTC; saída Android → OBS por SRT/MPEG-TS. Alternativa: entrada SRT com receiver Android validado. A decisão precisa incluir latência ponta a ponta, uso de CPU, cópias, áudio, reconexão, dependências e licenças.
 

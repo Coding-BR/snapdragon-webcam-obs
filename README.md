@@ -4,9 +4,9 @@ Projeto para usar a EMEET S600L ligada por USB ao PC, enviar o vídeo ao REDMAGI
 
 ## Estado
 
-O plano oficial com 87 tarefas marcáveis está em [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md); a arquitetura está em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). No momento, 4/87 tarefas têm evidência suficiente para serem marcadas como concluídas. O próximo trabalho é comprovar vídeo sintético PC → Android → OBS.
+O plano oficial com 87 tarefas marcáveis está em [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md); a arquitetura está em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). No momento, 5/87 tarefas têm evidência suficiente para serem marcadas como concluídas. O próximo trabalho é comprovar vídeo sintético PC → Android → OBS.
 
-Há um receptor SRT Android provisório que compila e foi instalado no NX809J. A fonte sintética e a reconexão SRT foram validadas em loopback no PC, mas a recepção no telefone e o retorno ao OBS ainda não foram demonstrados. A webcam S600L também não está disponível para validação física. Os números do protótipo Camera2 estão preservados como evidência histórica, sem representar desempenho do produto.
+Há um receptor SRT Android provisório que compila e foi instalado no NX809J. A fonte sintética e a reconexão SRT foram validadas em loopback no PC, mas a recepção no telefone e o retorno ao OBS ainda não foram demonstrados. StreamPack está sendo avaliado como possível emissor Android → OBS com fonte Surface; ainda não foi integrado nem validado. A webcam S600L também não está disponível para validação física. Os números do protótipo Camera2 estão preservados como evidência histórica, sem representar desempenho do produto.
 
 ## Arquitetura-alvo
 
