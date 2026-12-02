@@ -6,7 +6,7 @@ Projeto para usar a EMEET S600L ligada por USB ao PC, enviar o vídeo ao REDMAGI
 
 O plano oficial com 87 tarefas marcáveis está em [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md); a arquitetura está em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). **8/87 tarefas** têm evidência suficiente para serem marcadas como concluídas.
 
-O APK debug atual 0.8.7 (`versionCode=15`) compila e foi instalado no NX809J/API 36. SHA-256: `BF4DD47184DC54F73BB3417F2BC4DA5F165F0635ADB764519022773DC91157B1`. Ele calcula FPS decodificados por janela monotônica e tenta reconectar à entrada SRT após erro/fim do fluxo, com até cinco tentativas em 1, 2, 4, 8 e 15 segundos; tocar **Parar** cancela novas tentativas. O build passou, mas a recuperação aguarda ensaio dinâmico com o aparelho desbloqueado. A medição dinâmica do FPS também segue pendente. O caminho limpa a fonte SRT anterior antes de abrir outra. O `singleTop` e os comandos `onNewIntent` foram verificados com uma única Activity. A sonda local SRT `FILE`/buffer API passou duas vezes (12 bytes); em `LIVE`/Message API, essa sonda local ainda falha na recepção e não é prova do fluxo de vídeo. No reteste 0.8.5 de 02/12/2026, um ensaio sintético de 18 s atravessou PC → NX809J → OBS: o FFmpeg enviou 539 quadros, o Android confirmou recepção/encoder e o OBS gravou H.264 1280×720/30 com hashes variáveis. O MP4 foi apagado porque continha faixa AAC das entradas globais do OBS. `SPIKE-04` continua aberto para timestamps/latência ponta a ponta, recuperação após queda e decisão de áudio. Não houve captura de tela nem uso da webcam física. A EMEET S600L ainda não foi validada; o progresso oficial permanece **8/87 tarefas**, com M1 em **2/7**. Veja [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md).
+O APK debug 0.8.9 (`versionCode=17`) compila e foi instalado no NX809J/API 36. SHA-256: `A367D395ECAF8E987C8415F4B0A9158E95EBAA1865FC1C4264C782CF3A5957C0`. A entrada agora usa PC listener → telefone caller; os retries internos do Media3 estão desligados e a Activity é dona das tentativas. A saída Android → OBS também usa caller. O agente do PC reabre o listener após desconexões normais. Em loopback local, dois callers FFmpeg receberam 90 quadros cada e o agente sobreviveu à retomada do listener. A etapa telefone → PC listener ainda aguarda ensaio dinâmico com a tela desbloqueada; o NX809J foi instalado mas estava bloqueado na última verificação. A reconexão de ambas as pernas no aparelho, prévia visual, latência e áudio seguem sem prova. O `singleTop`/`onNewIntent` foi verificado em versões anteriores. A sonda local SRT `FILE`/buffer API passou duas vezes (12 bytes); em `LIVE`/Message API, essa sonda não comprova o fluxo de vídeo. Um ensaio sintético anterior de 18 s atravessou PC → NX809J → OBS e gravou H.264 1280×720/30 com conteúdo variável. `SPIKE-04` continua aberto. Nenhuma tela foi capturada nem webcam física foi usada. A EMEET S600L ainda não foi validada; o progresso oficial permanece **8/87 tarefas**, com M1 em **2/7**. Veja [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md).
 
 O status detalhado é **8/87 tarefas concluídas**. Siga a ordem e marque cada critério somente com evidência no [plano oficial](docs/PROJECT_PLAN.md); consulte os [resultados de teste](docs/TEST_RESULTS.md).
 
@@ -37,17 +37,19 @@ No APK debug, os eventos de conexão SRT, estado do Media3, resolução e quadro
 
 ## Agente local do Windows
 
-O agente inicial é um CLI PowerShell que usa um FFmpeg instalado no PC. Não requer conta ou serviço em nuvem e não altera o Firewall. O REDMAGIC deve estar na mesma rede; configure o receptor do app como listener SRT na porta 9998 e use o IP privado do telefone como destino:
+O agente inicial é um CLI PowerShell que usa um FFmpeg instalado no PC. Não requer conta ou serviço em nuvem e não altera o Firewall. PC e REDMAGIC ficam na mesma rede. Para a entrada, o PC abre um listener SRT e o Android conecta como caller ao IP privado do PC; esse sentido evita manter um `accept()` nativo bloqueado no telefone durante reconexões:
 
 ```powershell
 powershell.exe -NoProfile -File .\tools\pc_agent.ps1 -Mode doctor
 powershell.exe -NoProfile -File .\tools\pc_agent.ps1 -Mode devices
-powershell.exe -NoProfile -File .\tools\pc_agent.ps1 -Mode synthetic -PhoneAddress 'IP_PRIVADO_DO_TELEFONE' -Port 9998
+powershell.exe -NoProfile -File .\tools\pc_agent.ps1 -Mode synthetic -TransportMode listener -BindAddress 'IP_PRIVADO_DO_PC' -Port 9998
 ```
+
+No campo de entrada do app use `srt://IP_PRIVADO_DO_PC:9998?mode=caller`. Para uma câmera conectada por USB ao PC, use `-Mode camera -DeviceId 'cam-…'` com as mesmas opções `-TransportMode listener -BindAddress`; a webcam não se conecta ao telefone.
 
 O agente foi verificado no Windows PowerShell 5.1, incluído no Windows, e no PowerShell 7.
 
-O modo `synthetic` envia um padrão de teste 1280×720/30 com H.264 por MPEG-TS/SRT. Pare com `Ctrl+C` ou limite o ensaio com `-RunDurationSeconds 10`. `-Mode devices` mostra nomes e IDs locais calculados por hash do moniker, sem exibir o identificador bruto. Consulte formatos com `-Mode formats -DeviceId 'cam-…'`; inicie a câmera com `-Mode camera -DeviceId 'cam-…' -PhoneAddress 'IP_PRIVADO_DO_TELEFONE'`. Também é possível selecionar pelo nome se ele for único. A EMEET S600L ainda não está disponível, então captura, formatos e estabilidade física seguem sem validação.
+O modo `synthetic` gera um padrão de teste 1280×720/30 com H.264 por MPEG-TS/SRT. Pare com `Ctrl+C` ou limite o ensaio com `-RunDurationSeconds 10`. `-Mode devices` mostra nomes e IDs locais calculados por hash do moniker, sem exibir o identificador bruto. Consulte formatos com `-Mode formats -DeviceId 'cam-…'`; inicie a câmera com `-Mode camera -DeviceId 'cam-…' -TransportMode listener -BindAddress 'IP_PRIVADO_DO_PC'`. Também é possível selecionar pelo nome se ele for único. A EMEET S600L ainda não está disponível, então captura, formatos e estabilidade física seguem sem validação.
 
 O FFmpeg precisa incluir SRT e `libx264` ou `h264_mf`. O modo `doctor` confere esses recursos; `devices` apenas enumera fontes. O agente não inclui nem redistribui FFmpeg. Se o Firewall bloquear a rede, o script informa o limite e não cria regras automaticamente.
 
@@ -62,18 +64,12 @@ O modo padrão abre um listener no PC; no telefone use `srt://IPV4_PRIVADO_DO_PC
 .\tools\synthetic_srt_source.ps1 -BindAddress 'IPV4_PRIVADO_DO_PC'
 ```
 
-Para testar o telefone como listener, coloque no app `srt://IPV4_DO_TELEFONE:9998?mode=listener&latency=120000&payload_size=1316&transtype=live&messageapi=1` e inicie o PC como caller:
-
-```powershell
-.\tools\synthetic_srt_source.ps1 -Mode caller -DestinationAddress 'IPV4_DO_TELEFONE'
-```
-
-No APK **debug**, o MCP/ADB pode configurar as duas pernas sem tocar na interface. Inicie primeiro um listener SRT no PC para o retorno; depois lance a atividade com os endereços locais:
+No APK **debug**, o MCP/ADB pode configurar as duas pernas sem tocar na interface. Inicie um listener de entrada PC com `pc_agent.ps1` e um listener de retorno no OBS/PC; então lance a atividade com os dois endereços locais:
 
 ```powershell
 adb shell am start -n com.codingbr.snapdragonweblab/.MainActivity `
   -a com.codingbr.snapdragonweblab.DEBUG_CONNECT `
-  --es debug_input_endpoint 'srt://IPV4_DO_TELEFONE:38627?mode=listener' `
+  --es debug_input_endpoint 'srt://IPV4_DO_PC:38627?mode=caller' `
   --es debug_output_endpoint 'srt://IPV4_DO_PC:38628?mode=caller'
 ```
 

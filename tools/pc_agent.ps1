@@ -2,8 +2,11 @@
 param(
     [ValidateSet('doctor', 'devices', 'formats', 'synthetic', 'camera')]
     [string]$Mode = 'doctor',
+    [ValidateSet('listener', 'caller')]
+    [string]$TransportMode = 'listener',
     [string]$FfmpegPath,
     [string]$PhoneAddress,
+    [string]$BindAddress,
     [ValidateRange(1, 65535)]
     [int]$Port = 9998,
     [string]$DeviceName,
@@ -17,7 +20,9 @@ param(
     [ValidateRange(1, 5000)]
     [int]$LatencyMilliseconds = 120,
     [ValidateRange(0, 3600)]
-    [int]$RunDurationSeconds = 0
+    [int]$RunDurationSeconds = 0,
+    [ValidateRange(0, 5)]
+    [int]$ReconnectAttempts = 5
 )
 
 Set-StrictMode -Version Latest
@@ -147,12 +152,32 @@ if ($Mode -eq 'doctor') {
     Write-Host "FFmpeg: $version"
     Write-Host "SRT: available; H.264 encoder: $videoEncoder"
     Write-Host 'Capture backend: DirectShow (dshow); use -Mode devices to enumerate without starting capture.'
+    Write-Host "SRT retries: up to $ReconnectAttempts with 1, 2, 4, 8, and 15 second delays."
+    Write-Host 'Recommended topology: PC listener, Android caller (-TransportMode listener).'
     Write-Host 'Network policy: local IPv4 only; this agent never edits Windows Firewall rules.'
     exit 0
 }
 
-if (-not $PhoneAddress -or -not (Test-LocalIPv4 $PhoneAddress)) {
-    throw 'Pass -PhoneAddress as the REDMAGIC private IPv4 address (or 127.0.0.1 for a local loopback check).'
+if ($TransportMode -eq 'caller') {
+    if (-not $PhoneAddress -or -not (Test-LocalIPv4 $PhoneAddress)) {
+        throw 'For -TransportMode caller, pass -PhoneAddress as the REDMAGIC private IPv4 address.'
+    }
+} else {
+    if (-not $BindAddress) {
+        $candidates = @(
+            Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop |
+                Where-Object { Test-LocalIPv4 $_.IPAddress } |
+                Select-Object -ExpandProperty IPAddress -Unique
+        )
+        if ($candidates.Count -ne 1) {
+            $found = if ($candidates.Count) { $candidates -join ', ' } else { 'none' }
+            throw "Could not choose one local IPv4 address ($found). Pass -BindAddress explicitly."
+        }
+        $BindAddress = $candidates[0]
+    }
+    if (-not (Test-LocalIPv4 $BindAddress)) {
+        throw 'BindAddress must be a loopback or RFC1918 IPv4 address.'
+    }
 }
 $latencyMicroseconds = $LatencyMilliseconds * 1000
 $device = if ($Mode -eq 'camera') { Resolve-DirectShowVideoDevice } else { $null }
@@ -173,28 +198,59 @@ $arguments += $encoderOptions
 $arguments += @(
     '-b:v', '1800k', '-maxrate:v', '1800k', '-bufsize:v', '3600k',
     '-profile:v', 'main', '-g', "$Fps", '-bf', '0', '-pix_fmt', 'yuv420p',
-    '-flush_packets', '1', '-f', 'mpegts',
-    "srt://${PhoneAddress}:${Port}?mode=caller&latency=${latencyMicroseconds}&payload_size=1316&transtype=live&messageapi=1"
+    '-flush_packets', '1', '-f', 'mpegts'
 )
-if ($RunDurationSeconds -gt 0) {
-    $outputUrl = $arguments[-1]
-    $arguments = $arguments[0..($arguments.Count - 2)] + @('-t', "$RunDurationSeconds", $outputUrl)
+if ($TransportMode -eq 'listener') {
+    $endpoint = "srt://${BindAddress}:${Port}?mode=listener&latency=${latencyMicroseconds}&payload_size=1316&transtype=live&messageapi=1"
+    $arguments += $endpoint
+    Write-Host "Listener SRT PC ${BindAddress}:${Port}; o telefone deve conectar como caller."
+    Write-Host "No app Android: srt://${BindAddress}:${Port}?mode=caller&latency=${latencyMicroseconds}&payload_size=1316&transtype=live&messageapi=1"
+} else {
+    $endpoint = "srt://${PhoneAddress}:${Port}?mode=caller&latency=${latencyMicroseconds}&payload_size=1316&transtype=live&messageapi=1"
+    $arguments += $endpoint
+    Write-Host "Enviando MPEG-TS/H.264 por SRT para ${PhoneAddress}:${Port} usando $videoEncoder; latencia SRT ${LatencyMilliseconds} ms."
 }
-
-Write-Host "Enviando MPEG-TS/H.264 por SRT para ${PhoneAddress}:${Port} usando $videoEncoder; latencia SRT ${LatencyMilliseconds} ms."
 Write-Host 'No audio e enviado ao telefone; mantenha o audio no PC/OBS conforme a arquitetura atual.'
 Write-Host 'Este agente nao altera o Firewall. Se a conexao for bloqueada, encerre e configure a regra local manualmente.'
+$durationClock = [System.Diagnostics.Stopwatch]::StartNew()
+$retryDelaysSeconds = @(1, 2, 4, 8, 15)
+$retryIndex = 0
+$finalExitCode = 0
 $previousErrorActionPreference = $ErrorActionPreference
 $ErrorActionPreference = 'Continue'
 try {
-    & $FfmpegPath @arguments 2>&1 | ForEach-Object {
-        $line = $_.ToString()
-        if ($Mode -eq 'camera' -and $device.Id) {
-            $line = $line.Replace($device.DeviceReference, $device.Id)
+    while ($true) {
+        $attemptArguments = @($arguments)
+        if ($RunDurationSeconds -gt 0) {
+            $remainingSeconds = [int][Math]::Ceiling($RunDurationSeconds - $durationClock.Elapsed.TotalSeconds)
+            if ($remainingSeconds -le 0) { break }
+            $outputUrl = $attemptArguments[-1]
+            $attemptArguments = $attemptArguments[0..($attemptArguments.Count - 2)] + @('-t', "$remainingSeconds", $outputUrl)
         }
-        Write-Output $line
+
+        Write-Host "Tentativa SRT $($retryIndex + 1)/$($ReconnectAttempts + 1)."
+        $attemptClock = [System.Diagnostics.Stopwatch]::StartNew()
+        & $FfmpegPath @attemptArguments 2>&1 | ForEach-Object {
+            $line = $_.ToString()
+            if ($Mode -eq 'camera' -and $device.Id) {
+                $line = $line.Replace($device.DeviceReference, $device.Id)
+            }
+            Write-Output $line
+        }
+        $finalExitCode = $LASTEXITCODE
+        if (($finalExitCode -eq 0 -and $TransportMode -eq 'listener') -or $attemptClock.Elapsed.TotalSeconds -ge 5) {
+            $retryIndex = 0
+        }
+        $durationElapsed = $RunDurationSeconds -gt 0 -and $durationClock.Elapsed.TotalSeconds -ge $RunDurationSeconds
+        if ($durationElapsed -or ($finalExitCode -eq 0 -and $TransportMode -eq 'caller')) { break }
+        if ($retryIndex -ge $ReconnectAttempts) { break }
+
+        $delaySeconds = $retryDelaysSeconds[$retryIndex]
+        $retryIndex++
+        Write-Warning "FFmpeg terminou com codigo $finalExitCode; nova tentativa em $delaySeconds s. Ctrl+C encerra o agente."
+        Start-Sleep -Seconds $delaySeconds
     }
 } finally {
     $ErrorActionPreference = $previousErrorActionPreference
 }
-exit $LASTEXITCODE
+exit $finalExitCode

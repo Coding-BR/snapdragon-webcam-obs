@@ -25,20 +25,16 @@ import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DataSource
 import io.github.thibaultbee.srtdroid.core.enums.Transtype
-import io.github.thibaultbee.srtdroid.core.extensions.bind
 import io.github.thibaultbee.srtdroid.core.extensions.connect
 import io.github.thibaultbee.srtdroid.core.models.MsgCtrl
 import io.github.thibaultbee.srtdroid.core.models.SrtSocket
 import io.github.thibaultbee.srtdroid.core.models.SrtUrl
 import java.io.File
 import java.io.IOException
-import java.net.InetAddress
-import java.net.InetSocketAddress
 
 /** Reads MPEG-TS packets from a live SRT caller or single-client listener. */
 class SrtDataSource(private val diagnosticsFile: File?) : BaseDataSource(true) {
     private var socket: SrtSocket? = null
-    private var listenerSocket: SrtSocket? = null
     private var uri: Uri? = null
     private var packet = ByteArray(0)
     private var packetOffset = 0
@@ -57,57 +53,22 @@ class SrtDataSource(private val diagnosticsFile: File?) : BaseDataSource(true) {
             require(srtUrl.payloadSize == null || srtUrl.payloadSize == TS_PAYLOAD_SIZE) {
                 "SRT MPEG-TS payload size must be $TS_PAYLOAD_SIZE bytes"
             }
-            require(srtUrl.mode == null || srtUrl.mode in setOf(SrtUrl.Mode.CALLER, SrtUrl.Mode.LISTENER)) {
-                "Only SRT caller and listener modes are supported"
+            require(srtUrl.mode == null || srtUrl.mode == SrtUrl.Mode.CALLER) {
+                "The phone connects as an SRT caller; run the PC as listener"
             }
 
-            val mode = srtUrl.mode ?: SrtUrl.Mode.CALLER
+            val mode = SrtUrl.Mode.CALLER
             record("open_begin mode=${mode.value} port=${srtUrl.port} type=live message_api=true latency_ms=${srtUrl.latencyInMs ?: "default"} payload_size=${srtUrl.payloadSize ?: "default"}")
             Log.i(
                 TAG,
                 "open_begin mode=${mode.value} port=${srtUrl.port} latency_ms=${srtUrl.latencyInMs ?: "default"} payload_size=${srtUrl.payloadSize ?: "default"}"
             )
-            when (mode) {
-                SrtUrl.Mode.CALLER -> {
-                    stage = "caller_connect"
-                    socket = SrtSocket().apply { connect(srtUrl) }
-                    record("caller_connected")
-                    Log.i(TAG, "caller_connected")
-                }
-                SrtUrl.Mode.LISTENER -> {
-                    stage = "listener_bind"
-                    val server = SrtSocket()
-                    listenerSocket = server
-                    server.serverListener = object : SrtSocket.ServerListener {
-                        override fun onListen(
-                            ns: SrtSocket,
-                            hsVersion: Int,
-                            peerAddress: InetSocketAddress,
-                            streamId: String
-                        ): Int {
-                            if (!isLocalPeer(peerAddress.address)) {
-                                record("listener_rejected_nonlocal_peer")
-                                return -1
-                            }
-                            record("listener_handshake_received version=$hsVersion")
-                            return 0
-                        }
-                    }
-                    // srtdroid's server example binds to 0.0.0.0; accept only local peers in onListen above.
-                    server.bind(srtUrl.copy(hostname = "0.0.0.0"))
-                    record("listener_bound wildcard port=${srtUrl.port}")
-                    Log.i(TAG, "listener_bound wildcard port=${srtUrl.port}")
-                    stage = "listener_listen"
-                    server.listen(1)
-                    record("listener_waiting port=${srtUrl.port}")
-                    Log.i(TAG, "listener_waiting port=${srtUrl.port}")
-                    stage = "listener_accept"
-                    socket = server.accept().first
-                    record("listener_accepted")
-                    Log.i(TAG, "listener_accepted")
-                }
-                SrtUrl.Mode.RENDEZ_VOUS -> error("Rendezvous mode is not supported")
-            }
+            stage = "caller_connect"
+            val caller = SrtSocket()
+            socket = caller
+            caller.connect(srtUrl)
+            record("caller_connected")
+            Log.i(TAG, "caller_connected")
             uri = Uri.parse(srtUrl.srtUri.toString())
             opened = true
             transferStarted(dataSpec)
@@ -169,15 +130,9 @@ class SrtDataSource(private val diagnosticsFile: File?) : BaseDataSource(true) {
 
     private fun closeSockets() {
         val activeSocket = socket
-        val activeListener = listenerSocket
         socket = null
-        listenerSocket = null
         try {
             activeSocket?.close()
-        } catch (_: Exception) {
-        }
-        try {
-            activeListener?.close()
         } catch (_: Exception) {
         }
     }
@@ -190,12 +145,6 @@ class SrtDataSource(private val diagnosticsFile: File?) : BaseDataSource(true) {
                 file.appendText("${System.currentTimeMillis()} $event\n")
             }
         }
-    }
-
-    private fun isLocalPeer(address: InetAddress): Boolean {
-        if (address.isLoopbackAddress || address.isLinkLocalAddress || address.isSiteLocalAddress) return true
-        val bytes = address.address
-        return bytes.size == 16 && (bytes[0].toInt() and 0xfe) == 0xfc
     }
 
     class Factory(context: Context) : DataSource.Factory {
