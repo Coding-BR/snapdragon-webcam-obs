@@ -58,7 +58,7 @@ Este é o checklist oficial do projeto. Ele combina os requisitos aproveitáveis
 
 ### M3 — Aplicativo Android como processador remoto
 
-- [ ] **AND-01** Remover Camera2, permissão `CAMERA` e inicialização da câmera interna. O telefone não captura a webcam nem abre sua própria câmera no fluxo normal.
+- [x] **AND-01** Remover Camera2, permissão `CAMERA` e inicialização da câmera interna. O telefone não captura a webcam nem abre sua própria câmera no fluxo normal. Evidência: build `assembleDebug`, instalação no NX809J e manifesto mesclado sem permissão/requisito de câmera; [TEST_RESULTS.md](TEST_RESULTS.md).
 - [ ] **AND-02** Implementar tela de conexão com o agente do PC, estado de transporte, resolução/FPS, início/parada e erro recuperável.
 - [ ] **AND-03** Implementar receiver do protocolo escolhido na M1 e decodificar com MediaCodec acelerado quando compatível.
 - [ ] **AND-04** Definir `Frame` com timestamp monotônico, formato, matriz/faixa de cor, orientação, dimensão e propriedade de liberação.

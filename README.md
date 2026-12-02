@@ -4,7 +4,7 @@ Projeto para usar a EMEET S600L ligada por USB ao PC, enviar o vídeo ao REDMAGI
 
 ## Estado
 
-O plano oficial está em [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md) e a arquitetura acordada em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). A captura Camera2 que existia era apenas um protótipo anterior e não faz parte do fluxo pretendido. O próximo trabalho é comprovar o transporte de vídeo sintético PC → Android → OBS.
+O plano oficial está em [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md) e a arquitetura acordada em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). O próximo trabalho é comprovar o transporte de vídeo sintético PC → Android → OBS.
 
 Ainda não há implementação funcional do fluxo final. A webcam S600L também não está disponível para validação física. Os números do protótipo Camera2 estão preservados como evidência histórica, sem representar desempenho do produto.
 
@@ -19,14 +19,14 @@ O plano inclui modo sem IA, filtros GPU, perfis, efeitos faciais, proteção con
 
 ## Histórico do protótipo antigo
 
-O app Camera2 anterior ainda existe no código, mas será removido ao executar `AND-01`. Ele pediu permissão para a câmera interna do telefone e não deve ser tratado como teste da webcam USB, do transporte de rede ou do OBS.
+O protótipo Camera2 foi removido em `AND-01`. O APK atual não pede a permissão `CAMERA` e exibe o estado de espera pelo agente Windows. Ainda não recebe nem processa vídeo.
 
 ## Construção
 
-O protótipo antigo pode ser compilado com JDK 17+ e Android SDK 36:
+O app pode ser compilado com JDK 17+ e Android SDK 36:
 
 ```powershell
 .\gradlew.bat assembleDebug
 ```
 
-Esse comando só valida o protótipo Camera2 atual até `AND-01` ser concluído. Instruções finais de instalação serão publicadas em `REL-04`.
+O build atual valida a tela Android e o manifesto sem câmera; não valida ainda a conexão PC–telefone nem o processamento. Instruções finais de instalação serão publicadas em `REL-04`.
