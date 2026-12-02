@@ -7,6 +7,9 @@ import android.os.Build
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
+import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -15,21 +18,38 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.util.Size
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import androidx.media3.ui.PlayerView
+import com.codingbr.snapdragonweblab.transport.video.EglFrameBridge
+import com.codingbr.snapdragonweblab.transport.video.StreamPackSurfaceSource
 import com.codingbr.snapdragonweblab.transport.SrtDataSource
+import io.github.thibaultbee.streampack.core.streamers.single.VideoOnlySingleStreamer
+import io.github.thibaultbee.streampack.core.streamers.single.VideoConfig
+import io.github.thibaultbee.streampack.ext.srt.configuration.mediadescriptor.SrtMediaDescriptor
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 class MainActivity : Activity() {
-    private lateinit var playerView: PlayerView
+    private lateinit var previewSurface: SurfaceView
     private lateinit var endpointField: EditText
+    private lateinit var outputEndpointField: EditText
     private lateinit var status: TextView
     private lateinit var metrics: TextView
+    private lateinit var outputStatus: TextView
     private var player: ExoPlayer? = null
+    private lateinit var frameBridge: EglFrameBridge
+    private var outputStreamer: VideoOnlySingleStreamer? = null
+    private val outputScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var videoWidth = 0
+    private var videoHeight = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,7 +57,13 @@ class MainActivity : Activity() {
             window.statusBarColor = BACKGROUND
             window.navigationBarColor = BACKGROUND
         }
+        frameBridge = EglFrameBridge { error ->
+            runOnUiThread {
+                if (this::outputStatus.isInitialized) outputStatus.text = "Compositor EGL: ${error.message}"
+            }
+        }
         player = ExoPlayer.Builder(this).build().also { exoPlayer ->
+            exoPlayer.volume = 0f
             exoPlayer.addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     status.text = when (playbackState) {
@@ -54,6 +80,9 @@ class MainActivity : Activity() {
 
                 override fun onVideoSizeChanged(videoSize: VideoSize) {
                     if (videoSize.width > 0 && videoSize.height > 0) {
+                        videoWidth = videoSize.width
+                        videoHeight = videoSize.height
+                        frameBridge.configure(videoSize.width, videoSize.height)
                         metrics.text = "Resolução recebida: ${videoSize.width}×${videoSize.height}\nFPS: ainda não medido\nProcessamento/saída OBS: pendentes"
                     }
                 }
@@ -65,13 +94,30 @@ class MainActivity : Activity() {
             })
         }
         setContentView(buildScreen())
-        playerView.player = player
+        frameBridge.initialize { decoderSurface ->
+            runOnUiThread {
+                player?.setVideoSurface(decoderSurface)
+                status.text = "Pronto para receber o vídeo do PC"
+            }
+        }
     }
 
     override fun onDestroy() {
-        playerView.player = null
+        val activeStreamer = outputStreamer
+        outputStreamer = null
         player?.release()
         player = null
+        outputScope.launch {
+            try {
+                if (activeStreamer != null) {
+                    runCatching { activeStreamer.stopStream() }
+                    activeStreamer.release()
+                }
+            } finally {
+                frameBridge.release()
+                outputScope.cancel()
+            }
+        }
         super.onDestroy()
     }
 
@@ -145,12 +191,59 @@ class MainActivity : Activity() {
         connectionCard.addView(buttons, matchWrap().apply { topMargin = dp(4) })
         content.addView(connectionCard, matchWrap().apply { bottomMargin = dp(12) })
 
-        playerView = PlayerView(this).apply {
-            useController = true
-            setBackgroundColor(Color.BLACK)
-            setShutterBackgroundColor(Color.BLACK)
+        val outputCard = card()
+        outputCard.addView(label("RETORNO DE VÍDEO PARA O OBS", 11f, MUTED, bold = true), matchWrap())
+        outputEndpointField = EditText(this).apply {
+            hint = "srt://IPV4_PRIVADO_DO_PC:9999?mode=caller&latency=120"
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setTextColor(Color.WHITE)
+            setHintTextColor(MUTED)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFF0A1721.toInt())
+                cornerRadius = dp(9).toFloat()
+                setStroke(dp(1), 0xFF31515D.toInt())
+            }
         }
-        content.addView(playerView, LinearLayout.LayoutParams(
+        outputCard.addView(outputEndpointField, matchWrap().apply { topMargin = dp(10) })
+        outputStatus = label("Parado · conecte primeiro a entrada SRT do PC", 13f, Color.WHITE).apply {
+            setPadding(0, dp(10), 0, dp(8))
+        }
+        outputCard.addView(outputStatus, matchWrap())
+        val outputButtons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        outputButtons.addView(button("Iniciar retorno") { startOutput() }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        outputButtons.addView(button("Parar retorno") { stopOutput() }, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+            marginStart = dp(8)
+        })
+        outputCard.addView(outputButtons, matchWrap().apply { topMargin = dp(4) })
+        outputCard.addView(label(
+            "No OBS do PC, crie uma fonte Media Source com formato MPEG-TS e SRT em modo listener na porta escolhida. O telefone publica como caller. O retorno atual é vídeo; o áudio continua no PC.",
+            12f,
+            MUTED,
+        ), matchWrap().apply { topMargin = dp(8) })
+        content.addView(outputCard, matchWrap().apply { bottomMargin = dp(12) })
+
+        previewSurface = SurfaceView(this).apply {
+            setBackgroundColor(Color.BLACK)
+            holder.addCallback(object : SurfaceHolder.Callback {
+                override fun surfaceCreated(holder: SurfaceHolder) {
+                    frameBridge.setPreviewSurface(holder.surface, width, height)
+                }
+
+                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                    frameBridge.setPreviewSurface(holder.surface, width, height)
+                }
+
+                override fun surfaceDestroyed(holder: SurfaceHolder) {
+                    frameBridge.setPreviewSurface(null)
+                }
+            })
+        }
+        content.addView(previewSurface, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             dp(220),
         ).apply { bottomMargin = dp(12) })
@@ -164,7 +257,7 @@ class MainActivity : Activity() {
         content.addView(metricsCard, matchWrap().apply { bottomMargin = dp(12) })
 
         content.addView(label(
-            "A webcam conecta ao PC. O telefone recebe o fluxo pela rede local; não usa a câmera interna nem a porta USB para a webcam. Teste mode=listener no telefone com o PC em caller para evitar listener no Windows. A composição e o retorno ao OBS ainda estão em implementação.",
+            "A webcam conecta somente ao PC. O telefone recebe vídeo pela rede local e aplica o compositor EGL de identidade; não usa câmera interna nem USB para a webcam. Áudio, latência, reconexão e validação visual no OBS ainda precisam de ensaio.",
             12f,
             MUTED,
         ), matchWrap())
@@ -188,6 +281,11 @@ class MainActivity : Activity() {
             status.text = "Use mode=caller ou mode=listener"
             return
         }
+        val decoderSurface = frameBridge.decoderSurface
+        if (decoderSurface == null) {
+            status.text = "Preparando o compositor de vídeo; tente novamente em instantes"
+            return
+        }
         val activePlayer = player ?: return
         status.text = if (mode == "listener") "Abrindo listener local…" else "Conectando ao PC…"
         metrics.text = if (mode == "listener") {
@@ -197,6 +295,7 @@ class MainActivity : Activity() {
         }
         try {
             activePlayer.stop()
+            activePlayer.setVideoSurface(decoderSurface)
             val source = ProgressiveMediaSource.Factory(SrtDataSource.Factory())
                 .createMediaSource(MediaItem.fromUri(uri))
             activePlayer.setMediaSource(source)
@@ -210,8 +309,71 @@ class MainActivity : Activity() {
 
     private fun disconnect() {
         player?.stop()
+        stopOutput()
         status.text = "Desconectado"
         metrics.text = "Resolução: aguardando primeiro quadro\nFPS: --\nPerdas/latência: ainda não medidos"
+        videoWidth = 0
+        videoHeight = 0
+    }
+
+    private fun startOutput() {
+        val raw = outputEndpointField.text.toString().trim()
+        val uri = Uri.parse(raw)
+        val host = uri.host?.lowercase().orEmpty()
+        val mode = uri.getQueryParameter("mode")?.lowercase()
+        if (uri.scheme != "srt" || uri.port !in 1..65535 || !isLocalHost(host) || mode != null && mode != "caller") {
+            outputStatus.text = "Informe o IP privado do PC e use mode=caller"
+            return
+        }
+        if (videoWidth <= 0 || videoHeight <= 0 || player?.isPlaying != true) {
+            outputStatus.text = "Conecte o PC e aguarde o primeiro quadro antes de iniciar o retorno"
+            return
+        }
+
+        outputScope.launch {
+            outputStreamer?.let { previous ->
+                runCatching { previous.stopStream() }
+                runCatching { previous.release() }
+            }
+            outputStreamer = null
+            outputStatus.text = "Abrindo encoder e conexão SRT caller…"
+            try {
+                val streamer = VideoOnlySingleStreamer(
+                    context = this@MainActivity,
+                    videoSourceFactory = StreamPackSurfaceSource.Factory(frameBridge),
+                    defaultRotation = Surface.ROTATION_0,
+                )
+                outputStreamer = streamer
+                streamer.setVideoConfig(
+                    VideoConfig(
+                        startBitrate = 1_500_000,
+                        resolution = Size(videoWidth, videoHeight),
+                        fps = 30,
+                    ),
+                )
+                streamer.startStream(SrtMediaDescriptor(raw))
+                outputStatus.text = "Enviando vídeo por SRT caller para $host:${uri.port} · áudio mantido no PC"
+            } catch (error: Exception) {
+                outputStreamer?.let { runCatching { it.release() } }
+                outputStreamer = null
+                outputStatus.text = "Falha ao iniciar saída SRT: ${error.message ?: error.javaClass.simpleName}"
+            }
+        }
+    }
+
+    private fun stopOutput() {
+        val active = outputStreamer
+        outputStreamer = null
+        if (active == null) {
+            if (this::outputStatus.isInitialized) outputStatus.text = "Parado"
+            return
+        }
+        outputScope.launch {
+            outputStatus.text = "Parando saída SRT…"
+            runCatching { active.stopStream() }
+            runCatching { active.release() }
+            outputStatus.text = "Parado"
+        }
     }
 
     private fun isLocalHost(host: String): Boolean {

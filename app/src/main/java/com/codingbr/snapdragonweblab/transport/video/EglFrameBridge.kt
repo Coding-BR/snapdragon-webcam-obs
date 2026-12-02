@@ -1,0 +1,345 @@
+package com.codingbr.snapdragonweblab.transport.video
+
+import android.graphics.SurfaceTexture
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.EGLContext
+import android.opengl.EGLDisplay
+import android.opengl.EGLSurface
+import android.opengl.EGLExt
+import android.opengl.GLES11Ext
+import android.opengl.GLES20
+import android.os.Handler
+import android.os.HandlerThread
+import android.view.Surface
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/** Bridges MediaCodec's decoder surface to the preview and StreamPack's encoder surface. */
+class EglFrameBridge(
+    private val onError: (Throwable) -> Unit,
+) : SurfaceTexture.OnFrameAvailableListener {
+    private val renderThread = HandlerThread("snapdragon-frame-bridge").apply { start() }
+    private val handler = Handler(renderThread.looper)
+
+    @Volatile
+    var decoderSurface: Surface? = null
+        private set
+
+    private var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
+    private var context: EGLContext = EGL14.EGL_NO_CONTEXT
+    private var config: EGLConfig? = null
+    private var decoderTexture: SurfaceTexture? = null
+    private var textureId = 0
+    private var program = 0
+    private var encoderTarget: Target? = null
+    private var previewTarget: Target? = null
+    private var pendingPreview: TargetRequest? = null
+    private var frameWidth = DEFAULT_WIDTH
+    private var frameHeight = DEFAULT_HEIGHT
+    private var textureMatrix = FloatArray(16)
+    private val positionBuffer = floatBuffer(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
+    private val coordinateBuffer = floatBuffer(floatArrayOf(0f, 1f, 1f, 1f, 0f, 0f, 1f, 0f))
+    private var positionLocation = -1
+    private var textureLocation = -1
+    private var matrixLocation = -1
+
+    fun initialize(onReady: (Surface) -> Unit) {
+        handler.post {
+            try {
+                createEglContext()
+                createDecoderSurface()
+                pendingPreview?.let(::attachPreview)
+                onReady(checkNotNull(decoderSurface))
+            } catch (error: Throwable) {
+                onError(error)
+            }
+        }
+    }
+
+    fun configure(width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        handler.post {
+            frameWidth = width
+            frameHeight = height
+            decoderTexture?.setDefaultBufferSize(width, height)
+            encoderTarget = encoderTarget?.copy(width = width, height = height)
+        }
+    }
+
+    fun setPreviewSurface(surface: Surface?, width: Int = 0, height: Int = 0) {
+        handler.post {
+            destroyTarget(previewTarget)
+            previewTarget = null
+            if (surface == null || !surface.isValid) {
+                pendingPreview = null
+            } else {
+                val request = TargetRequest(
+                    surface,
+                    width.takeIf { it > 0 } ?: frameWidth,
+                    height.takeIf { it > 0 } ?: frameHeight,
+                )
+                if (display == EGL14.EGL_NO_DISPLAY) {
+                    pendingPreview = request
+                } else {
+                    attachPreview(request)
+                }
+            }
+        }
+    }
+
+    suspend fun setEncoderSurface(surface: Surface?) {
+        onRenderThread {
+            destroyTarget(encoderTarget)
+            encoderTarget = if (surface != null && surface.isValid) {
+                createTarget(surface, frameWidth, frameHeight, presentationTimeEnabled = true)
+            } else {
+                null
+            }
+        }
+    }
+
+    override fun onFrameAvailable(surfaceTexture: SurfaceTexture) {
+        if (surfaceTexture !== decoderTexture) return
+        try {
+            surfaceTexture.updateTexImage()
+            surfaceTexture.getTransformMatrix(textureMatrix)
+            val timestampNs = surfaceTexture.timestamp
+            drawTarget(encoderTarget, timestampNs)
+            drawTarget(previewTarget, timestampNs)
+        } catch (error: Throwable) {
+            onError(error)
+        }
+    }
+
+    fun release() {
+        handler.post {
+            try {
+                destroyTarget(encoderTarget)
+                destroyTarget(previewTarget)
+                encoderTarget = null
+                previewTarget = null
+                pendingPreview = null
+                decoderSurface?.release()
+                decoderSurface = null
+                decoderTexture?.release()
+                decoderTexture = null
+                if (program != 0) GLES20.glDeleteProgram(program)
+                if (textureId != 0) GLES20.glDeleteTextures(1, intArrayOf(textureId), 0)
+                if (display != EGL14.EGL_NO_DISPLAY) {
+                    EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+                    if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
+                    EGL14.eglTerminate(display)
+                }
+            } catch (error: Throwable) {
+                onError(error)
+            } finally {
+                renderThread.quitSafely()
+            }
+        }
+    }
+
+    private suspend fun onRenderThread(action: () -> Unit) = suspendCancellableCoroutine { continuation ->
+        val accepted = handler.post {
+            try {
+                action()
+                if (continuation.isActive) continuation.resume(Unit)
+            } catch (error: Throwable) {
+                if (continuation.isActive) continuation.resumeWithException(error)
+            }
+        }
+        if (!accepted && continuation.isActive) {
+            continuation.resumeWithException(IllegalStateException("Video render thread is stopping"))
+        }
+    }
+
+    private fun createEglContext() {
+        display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+        check(display != EGL14.EGL_NO_DISPLAY) { "No EGL display" }
+        val versions = IntArray(2)
+        check(EGL14.eglInitialize(display, versions, 0, versions, 1)) { "Could not initialize EGL" }
+
+        val attributes = intArrayOf(
+            EGL14.EGL_RED_SIZE, 8,
+            EGL14.EGL_GREEN_SIZE, 8,
+            EGL14.EGL_BLUE_SIZE, 8,
+            EGL14.EGL_ALPHA_SIZE, 8,
+            EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+            EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
+            EGL_RECORDABLE_ANDROID, 1,
+            EGL14.EGL_NONE,
+        )
+        val configs = arrayOfNulls<EGLConfig>(1)
+        val count = IntArray(1)
+        check(EGL14.eglChooseConfig(display, attributes, 0, configs, 0, 1, count, 0) && count[0] == 1) {
+            "No recordable EGL configuration"
+        }
+        config = checkNotNull(configs[0])
+        context = EGL14.eglCreateContext(
+            display,
+            config,
+            EGL14.EGL_NO_CONTEXT,
+            intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE),
+            0,
+        )
+        check(context != EGL14.EGL_NO_CONTEXT) { "Could not create EGL context" }
+        check(EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, context)) {
+            "Could not make EGL context current"
+        }
+        createProgram()
+    }
+
+    private fun createDecoderSurface() {
+        val ids = IntArray(1)
+        GLES20.glGenTextures(1, ids, 0)
+        textureId = ids[0]
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+
+        decoderTexture = SurfaceTexture(textureId).apply {
+            setDefaultBufferSize(frameWidth, frameHeight)
+            setOnFrameAvailableListener(this@EglFrameBridge, handler)
+        }
+        decoderSurface = Surface(checkNotNull(decoderTexture))
+    }
+
+    private fun createTarget(
+        surface: Surface,
+        width: Int,
+        height: Int,
+        presentationTimeEnabled: Boolean,
+    ): Target {
+        val targetSurface = EGL14.eglCreateWindowSurface(
+            display,
+            checkNotNull(config),
+            surface,
+            intArrayOf(EGL14.EGL_NONE),
+            0,
+        )
+        check(targetSurface != EGL14.EGL_NO_SURFACE) { "Could not attach EGL output surface" }
+        return Target(surface, targetSurface, width, height, presentationTimeEnabled)
+    }
+
+    private fun attachPreview(request: TargetRequest) {
+        pendingPreview = null
+        previewTarget = createTarget(request.surface, request.width, request.height, presentationTimeEnabled = false)
+    }
+
+    private fun destroyTarget(target: Target?) {
+        if (target != null && target.eglSurface != EGL14.EGL_NO_SURFACE && display != EGL14.EGL_NO_DISPLAY) {
+            EGL14.eglDestroySurface(display, target.eglSurface)
+        }
+    }
+
+    private fun drawTarget(target: Target?, timestampNs: Long) {
+        if (target == null || !target.surface.isValid) return
+        check(EGL14.eglMakeCurrent(display, target.eglSurface, target.eglSurface, context)) {
+            "Could not activate EGL output surface"
+        }
+        GLES20.glViewport(0, 0, target.width, target.height)
+        GLES20.glClearColor(0f, 0f, 0f, 1f)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+        GLES20.glUseProgram(program)
+
+        positionBuffer.position(0)
+        coordinateBuffer.position(0)
+        GLES20.glEnableVertexAttribArray(positionLocation)
+        GLES20.glVertexAttribPointer(positionLocation, 2, GLES20.GL_FLOAT, false, 0, positionBuffer)
+        GLES20.glEnableVertexAttribArray(textureLocation)
+        GLES20.glVertexAttribPointer(textureLocation, 2, GLES20.GL_FLOAT, false, 0, coordinateBuffer)
+        GLES20.glUniformMatrix4fv(matrixLocation, 1, false, textureMatrix, 0)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        GLES20.glDisableVertexAttribArray(positionLocation)
+        GLES20.glDisableVertexAttribArray(textureLocation)
+
+        if (target.presentationTimeEnabled) {
+            check(EGLExt.eglPresentationTimeANDROID(display, target.eglSurface, timestampNs)) {
+                "Could not assign encoder presentation timestamp"
+            }
+        }
+        check(EGL14.eglSwapBuffers(display, target.eglSurface)) { "Could not submit video frame" }
+    }
+
+    private fun createProgram() {
+        val vertex = compileShader(
+            GLES20.GL_VERTEX_SHADER,
+            """
+                attribute vec4 aPosition;
+                attribute vec4 aTextureCoordinate;
+                uniform mat4 uTextureMatrix;
+                varying vec2 vTextureCoordinate;
+                void main() {
+                    gl_Position = aPosition;
+                    vTextureCoordinate = (uTextureMatrix * aTextureCoordinate).xy;
+                }
+            """.trimIndent(),
+        )
+        val fragment = compileShader(
+            GLES20.GL_FRAGMENT_SHADER,
+            """
+                #extension GL_OES_EGL_image_external : require
+                precision mediump float;
+                uniform samplerExternalOES uTexture;
+                varying vec2 vTextureCoordinate;
+                void main() {
+                    gl_FragColor = texture2D(uTexture, vTextureCoordinate);
+                }
+            """.trimIndent(),
+        )
+        program = GLES20.glCreateProgram()
+        GLES20.glAttachShader(program, vertex)
+        GLES20.glAttachShader(program, fragment)
+        GLES20.glLinkProgram(program)
+        val linked = IntArray(1)
+        GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, linked, 0)
+        check(linked[0] == GLES20.GL_TRUE) { "Could not link EGL frame shader: ${GLES20.glGetProgramInfoLog(program)}" }
+        GLES20.glDeleteShader(vertex)
+        GLES20.glDeleteShader(fragment)
+        positionLocation = GLES20.glGetAttribLocation(program, "aPosition")
+        textureLocation = GLES20.glGetAttribLocation(program, "aTextureCoordinate")
+        matrixLocation = GLES20.glGetUniformLocation(program, "uTextureMatrix")
+    }
+
+    private fun compileShader(type: Int, source: String): Int {
+        val shader = GLES20.glCreateShader(type)
+        GLES20.glShaderSource(shader, source)
+        GLES20.glCompileShader(shader)
+        val compiled = IntArray(1)
+        GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, compiled, 0)
+        check(compiled[0] == GLES20.GL_TRUE) { "Could not compile EGL frame shader: ${GLES20.glGetShaderInfoLog(shader)}" }
+        return shader
+    }
+
+    private fun floatBuffer(values: FloatArray): FloatBuffer =
+        ByteBuffer.allocateDirect(values.size * Float.SIZE_BYTES)
+            .order(ByteOrder.nativeOrder())
+            .asFloatBuffer()
+            .apply { put(values); position(0) }
+
+    private data class Target(
+        val surface: Surface,
+        val eglSurface: EGLSurface,
+        val width: Int,
+        val height: Int,
+        val presentationTimeEnabled: Boolean,
+    )
+
+    private data class TargetRequest(
+        val surface: Surface,
+        val width: Int,
+        val height: Int,
+    )
+
+    private companion object {
+        const val DEFAULT_WIDTH = 640
+        const val DEFAULT_HEIGHT = 360
+        const val EGL_RECORDABLE_ANDROID = 0x3142
+    }
+}

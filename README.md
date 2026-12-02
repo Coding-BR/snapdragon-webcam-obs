@@ -4,9 +4,9 @@ Projeto para usar a EMEET S600L ligada por USB ao PC, enviar o vídeo ao REDMAGI
 
 ## Estado
 
-O plano oficial com 87 tarefas marcáveis está em [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md); a arquitetura está em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). No momento, 5/87 tarefas têm evidência suficiente para serem marcadas como concluídas. O próximo trabalho é comprovar vídeo sintético PC → Android → OBS.
+O plano oficial com 87 tarefas marcáveis está em [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md); a arquitetura está em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). **5/87 tarefas** têm evidência suficiente para serem marcadas como concluídas.
 
-Há um receptor SRT Android provisório. O build atual usa `srtdroid 1.10.1` e compila com StreamPack `3.2.1`, mas o emissor ainda não foi ligado ao pipeline de vídeo. A fonte sintética e a reconexão SRT foram validadas em loopback no PC; a recepção no telefone e o retorno ao OBS ainda não foram demonstrados. A webcam S600L também não está disponível para validação física. Os números do protótipo Camera2 estão preservados como evidência histórica, sem representar desempenho do produto.
+O APK 0.4.0 compila, foi instalado no NX809J e a `MainActivity` iniciou. O código já liga a recepção SRT, o decoder Media3, um compositor EGL de identidade e uma fonte Surface do StreamPack para retorno SRT de vídeo. O build e a inicialização do processo passaram; a tela bloqueada impediu inspeção visual, e ainda não foi confirmado nenhum quadro atravessando PC → telefone → OBS. Áudio, reconexão, métricas e processamento além do shader de identidade também não foram validados. A EMEET S600L ainda não está disponível; use a fonte sintética até a validação física. Os números do protótipo Camera2 permanecem apenas como evidência histórica.
 
 ## Arquitetura-alvo
 
@@ -29,7 +29,7 @@ O app pode ser compilado com JDK 17+ e Android SDK 37. O build usa Gradle 9.4.1,
 .\gradlew.bat assembleDebug
 ```
 
-O build atual valida as dependências e o manifesto sem câmera; não valida ainda a conexão PC–telefone nem o processamento. Instruções finais de instalação serão publicadas em `REL-04`.
+O build atual valida a compilação, as dependências e o manifesto sem câmera; não comprova ainda o caminho de rede nem a saída no OBS. As instruções de instalação e configuração do produto serão finalizadas em `REL-04`.
 
 ## Fonte sintética M1
 

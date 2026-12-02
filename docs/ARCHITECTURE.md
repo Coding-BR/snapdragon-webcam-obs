@@ -19,8 +19,8 @@ A webcam externa conecta somente ao PC. O agente Windows enumera e captura a câ
 | Onde ocorre o processamento | Confirmado | REDMAGIC recebe dados do PC e processa localmente. |
 | Privacidade | Confirmado | Fluxo local; sem upload para nuvem como requisito de execução. |
 | Captura no Windows | Candidato | Media Foundation/Source Reader oferece enumeração e amostras de dispositivos UVC; validar modos e controles da S600L. |
-| Entrada de vídeo no Android | Em avaliação | `srtdroid 1.10.1` compila nos modos SRT caller e listener; nenhum deles foi validado no telefone. Ainda comparar a latência com WebRTC. |
-| Saída Android → OBS | Em avaliação | StreamPack `3.2.1` e sua fonte customizada Surface passaram pela compatibilidade de dependências no build do app. Falta ligar a fonte ao decoder/processador e validar SRT no NX809J/OBS. |
+| Entrada de vídeo no Android | Candidata, sem validação de rede | `srtdroid 1.10.1` caller/listener, consumido por Media3. A atividade inicia no NX809J, mas nenhum fluxo de rede foi comprovado no aparelho. Comparar latência e reconexão com WebRTC. |
+| Saída Android → OBS | Implementada em código, sem validação de fluxo | StreamPack `3.2.1` recebe a superfície EGL de identidade e publica vídeo SRT/MPEG-TS como caller. Build e instalação passaram; encoder, rede e OBS ainda precisam ser observados em execução. |
 | Áudio | Em avaliação | Preferir áudio UAC capturado pelo PC; provar transporte e sincronismo ou manter áudio no PC com compensação. |
 | Interface Windows | Em aberto | Escolher agente local + interface após a prova de transporte. |
 
@@ -28,7 +28,7 @@ A webcam externa conecta somente ao PC. O agente Windows enumera e captura a câ
 
 Não assumir que SRT é bidirecional no mesmo aplicativo Android. `srtdroid` expõe socket de baixo nível com `bind/listen/accept`, além de `connect`, `send` e `recv`, então a perna PC → Android pode testar o telefone como listener e o PC como caller. Isso evita abrir um listener SRT no Windows para essa perna, mas ainda não foi testado no aparelho. O código Android e o gerador sintético suportam os dois papéis como candidatos.
 
-A saída Android → OBS permanece aberta. StreamPack documenta streamers SRT e fontes de vídeo customizadas que alimentam o encoder por `Surface`; vídeo customizado por `ByteBuffer` não é suportado no streamer. As dependências já compilam neste app; ainda é preciso ligar o decoder SRT a uma composição EGL/GLES, enviar a saída pelo encoder e validar no OBS. RootEncoder não oferece recepção SRT/listener segundo seu mantenedor; não usá-lo para a entrada Android.
+A implementação atual liga `Media3 decoder Surface → SurfaceTexture/OES → EGL/GLES identity pass → Surface do encoder StreamPack → SRT caller`. A prévia visual é outra superfície EGL; o timestamp do decoder é aplicado somente à superfície de encode e os buffers de vértice/textura são reutilizados. Isso comprova apenas que a integração compila: ainda não há evidência de quadro recebido pelo NX809J, encoder funcional em tempo de execução ou imagem no OBS. StreamPack aceita fontes Surface; RootEncoder não oferece recepção SRT/listener segundo seu mantenedor e não é candidato para a entrada Android.
 
 Hipótese inicial a medir: entrada PC → Android por WebRTC; saída Android → OBS por SRT/MPEG-TS. Alternativa: entrada SRT com receiver Android validado. A decisão precisa incluir latência ponta a ponta, uso de CPU, cópias, áudio, reconexão, dependências e licenças.
 

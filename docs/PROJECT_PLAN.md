@@ -6,11 +6,30 @@ Este é o checklist oficial do projeto. Ele combina os requisitos aproveitáveis
 
 - Arquitetura do produto e especificação V3 revisadas e reconciliadas: concluído.
 - Protótipo Camera2 anterior: compilado e instalado como experimento, mas obsoleto para o fluxo acordado. Não conta como captura, processamento ou transmissão do MVP.
-- Receptor SRT Android provisório: `srtdroid 1.10.1`; o build com SDK 37 passou, mas o APK atualizado ainda não foi instalado nem recebeu um fluxo no NX809J. O APK 0.3.0 anterior está instalado; a tela continua bloqueada e nenhum fluxo SRT real foi recebido. Isso não conclui M1 nem AND-02/03.
-- Transporte candidato: `srtdroid 1.10.1` cobre a recepção SRT em baixo nível; StreamPack `3.2.1` fornece saída SRT/MPEG-TS e aceita fontes de vídeo Surface. A compatibilidade das dependências com AGP 9.2.1/Kotlin 2.4.10/SDK 37 foi compilada; o código emissor ainda não está ligado ao pipeline nem validado no NX809J/OBS.
+- Código Android 0.4.0: receptor SRT via `srtdroid 1.10.1`, decoder Media3 em `SurfaceTexture`, compositor EGL/GLES de identidade, prévia e fonte Surface customizada para encoder/saída SRT de vídeo pelo StreamPack `3.2.1`. `assembleDebug` passou; o APK foi instalado e `MainActivity` iniciou no NX809J. A tela permanece bloqueada e não houve confirmação visual de quadros ou recepção no OBS; AND-02/03/06/07/08 e SPIKE-03/04/05 seguem desmarcados.
+- Transporte candidato: entrada SRT com modos caller/listener e saída SRT/MPEG-TS como caller. Dependências alinhadas a AGP 9.2.1/Kotlin 2.4.10/SDK 37. A rota ainda precisa ser comparada com WebRTC e demonstrada entre PC, aparelho e OBS antes da decisão de M1.
 - Progresso rastreável: **5 de 87 tarefas concluídas**. M0: 3/5; M1: 1/7; M2: 0/9; M3: 1/10; M4: 0/6; M5: 0/6; M6: 0/8; M7: 0/6; M8: 0/8; M9: 0/7; M10: 0/8; M11: 0/7.
-- Próximo passo: concluir a prova sintética PC → Android → OBS em M1. Depois, desenvolver o agente Windows e o pipeline Android em M2–M3; avançar para OBS/áudio, filtros, efeitos faciais 2D, IA opcional, efeitos 3D e acabamento; por fim validar controles e hardware quando a S600L estiver disponível.
+- Próximo passo: demonstrar fluxo sintético PC → Android → OBS e escolher o transporte (M1). Em seguida, concluir o agente Windows e o pipeline Android (M2–M3), integrar áudio e reconexão no OBS (M4), adicionar filtros clássicos (M5), efeitos faciais 2D protegidos (M6), IA local opcional (M7), efeitos 3D/avatar (M8), controles da S600L pelo PC (M9), validação de desempenho (M10) e empacotamento/publicação (M11). M9–M10 exigem a webcam real; o restante pode avançar com fonte sintética.
 - Webcam EMEET S600L ainda não disponível. Etapas com equipamento físico ficam pendentes até ela estar disponível; o restante deve avançar com padrões de vídeo sintéticos.
+
+## Roteiro executivo em ordem
+
+| Marco | Estado | Critério para avançar |
+| --- | --- | --- |
+| M0 — Requisitos e arquitetura | Parcial (3/5) | Transporte decidido e requisitos do MVP fechados. |
+| M1 — Prova de transporte | Em andamento (1/7) | Vídeo sintético recebido no telefone e visível no OBS; latência, reconexão e áudio medidos. |
+| M2 — Agente Windows | Não iniciado (0/9) | Fonte sintética e câmera UVC capturadas e enviadas com timestamps e estado. |
+| M3 — App Android | Em andamento (1/10) | Receiver, compositor, encoder e ciclo de vida demonstrados no dispositivo. |
+| M4 — OBS e áudio | Não iniciado (0/6) | Vídeo/áudio sincronizados no OBS e retomada após falhas. |
+| M5 — Filtros clássicos | Não iniciado (0/6) | Bypass e perfis de imagem medidos no fluxo transmitido. |
+| M6 — Face 2D protegida | Não iniciado (0/8) | Efeitos alinhados e fallback sem quadro cru comprovado no OBS. |
+| M7 — IA opcional | Não iniciado (0/6) | Segmentação local licenciada, medida e desligável. |
+| M8 — Efeitos 3D/avatar | Não iniciado (0/8) | Importação e renderização 3D validadas com proteção contra falha. |
+| M9 — Controles S600L | Aguardando webcam (0/7) | UVC/HID documentados e controlados exclusivamente pelo PC. |
+| M10 — Validação física | Aguardando webcam (0/8) | Metas de qualidade, duração, latência, temperatura e estabilidade medidas. |
+| M11 — Produto e publicação | Não iniciado (0/7) | Instalação limpa, inventário/licenças, documentação e release reproduzível. |
+
+O trabalho deve seguir M1 antes de fixar a arquitetura do agente em M2. M2 e M3 podem então avançar em paralelo; M4 depende das duas pontas. M5–M8 são camadas de processamento e só entram depois do caminho de vídeo estável. M9–M10 dependem da S600L. M11 fecha a distribuição após os critérios aplicáveis. Os checkboxes por ID abaixo são a fonte oficial do progresso; uma etapa sem evidência continua aberta.
 
 ## Regras de acompanhamento
 
