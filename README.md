@@ -6,7 +6,7 @@ Projeto para usar a EMEET S600L ligada por USB ao PC, enviar o vídeo ao REDMAGI
 
 O plano oficial com 87 tarefas marcáveis está em [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md); a arquitetura está em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). **8/87 tarefas** têm evidência suficiente para serem marcadas como concluídas.
 
-O APK debug 0.8.2 (`versionCode=10`) compila e está instalado no NX809J/API 36. Em 02/12/2026, ensaios SRT de ida e volta com fontes sintéticas validaram paisagem 1280×720 e retrato 720×1280. O PC decodificou 361 quadros em 12 s e 241 em 8 s, respectivamente, sem autorrotação. As métricas do Android identificaram o encoder de hardware `c2.qti.avc.encoder`. O ajuste de rotação preserva a orientação recebida. Isso conclui `SPIKE-03`; o envio foi comprovado até um receptor FFmpeg local, ainda não até uma cena OBS. Prévia visível, áudio de saída, reconexão, latência ponta a ponta e webcam S600L não foram validados. O progresso oficial é **8/87 tarefas**; veja [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md).
+O APK debug 0.8.2 (`versionCode=10`) compila e está instalado no NX809J/API 36. Em 02/12/2026, ensaios SRT sintéticos validaram paisagem 1280×720 e retrato 720×1280; o PC decodificou 361 quadros em 12 s e 241 em 8 s, respectivamente, sem autorrotação. As métricas Android identificaram o encoder de hardware `c2.qti.avc.encoder`, concluindo `SPIKE-03`. Uma sonda posterior manteve uma entrada OBS temporária ativa enquanto a saída SRT do telefone estava aberta, mas a cena de teste foi removida antes de a fonte sintética de 18 s terminar. `SPIKE-04` permanece aberto até repetir com o receptor OBS ativo durante todo o fluxo e medir resolução, timestamps e recuperação. Áudio e a EMEET S600L ainda não foram validados. O progresso oficial é **8/87 tarefas**; veja [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md).
 
 O status detalhado é **8/87 tarefas concluídas**. Siga a ordem e marque cada critério somente com evidência no [plano oficial](docs/PROJECT_PLAN.md); consulte os [resultados de teste](docs/TEST_RESULTS.md).
 
@@ -21,7 +21,7 @@ O plano inclui modo sem IA, filtros GPU, perfis, efeitos faciais, proteção con
 
 ## Histórico do protótipo antigo
 
-O protótipo Camera2 foi removido em `AND-01`. O APK não pede a permissão `CAMERA`; contém uma tela de conexão e um receptor SRT experimental. Handshake, decodificação, composição EGL e retorno H.264 do telefone ao receptor FFmpeg no PC foram observados com fontes sintéticas. A visibilidade da prévia e a exibição em uma cena OBS ainda não foram confirmadas.
+O protótipo Camera2 foi removido em `AND-01`. O APK não pede a permissão `CAMERA`; contém uma tela de conexão e um receptor SRT experimental. Handshake, decodificação, composição EGL e retorno H.264 do telefone ao receptor FFmpeg no PC foram observados com fontes sintéticas. Uma fonte OBS temporária foi relatada ativa/visível pela API durante uma amostra curta, ainda sem validação visual nem sessão sustentada.
 
 ## Construção
 
