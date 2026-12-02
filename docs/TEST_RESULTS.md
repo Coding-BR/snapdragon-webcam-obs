@@ -166,3 +166,12 @@ Data: 2026-12-02
 - **Progresso** — Evidência suficiente para concluir somente `SPIKE-03` (shader de identidade e codificação H.264 por hardware demonstrados até receptor PC). M1 fica em **2/7** e o total em **8/87**; `SPIKE-04/05/06/07` e os itens de integração ainda permanecem abertos.
 
 - **Artefato** — [resumo sanitizado da evidência](evidence/android_0.8.2_roundtrip_summary.md).
+
+## SRT Android → OBS — sonda parcial — 2026-12-02
+
+- **Configuração** — NX809J com Snapdragon Webcam Lab 0.8.2, OBS Studio 33.0.3 e FFmpeg 9.1. Uma fonte sintética H.264/AAC 1280×720 a 30 FPS enviou SRT ao Android (`38827`); o app iniciou a saída SRT para uma fonte `ffmpeg_source` temporária do OBS (`38828`).
+- **Observado** — O OBS informou `videoActive=true` e `videoShowing=true` para a fonte temporária. Na amostra, as estatísticas globais do OBS mostraram cerca de 30 FPS e zero quadros descartados na saída; o contador global de quadros de renderização descartados era 26. A telemetria local do Android registrou entrada/saída de quadros 1280×720, `output_open=true` e `output_streaming=true` no início.
+- **Falha/limite** — A telemetria Android registrou `output_open=false` e `output_streaming=false` antes de a fonte sintética de 18 s terminar; até então, 480 quadros tinham sido decodificados e submetidos à superfície do encoder. Portanto, o ensaio comprova que a fonte temporária foi criada e ficou ativa no OBS durante a amostra, mas não comprova transmissão contínua durante os 18 s. Não medimos timestamps ponta a ponta, resolução diretamente no OBS, áudio de retorno nem recuperação após queda de rede. Nenhuma tela foi capturada.
+- **Limpeza** — A fonte/cena temporária foi removida e a cena anterior restaurada. O OBS voltou à configuração original (WebSocket desligado, autenticação mantida, porta 4455); `stay-on` USB foi desativado. Nenhuma regra de firewall foi alterada.
+- **Progresso** — `SPIKE-04` continua pendente. M1 permanece em **2/7** e o total em **8/87** até investigar a queda de `output_streaming` e medir duração, timestamps, recuperação e áudio.
+- **Artefato** — [registro sanitizado da sonda SRT no OBS](evidence/android_obs_srt_probe_2026-12-02.md).
