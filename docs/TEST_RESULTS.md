@@ -235,3 +235,18 @@ Esta primeira sonda foi sucedida pelo ensaio sustentado documentado mais abaixo;
 - **Build/instalação** — `:app:assembleDebug` passou para 0.9.0 (`versionCode=18`); permanecem apenas os avisos depreciação anteriores das cores de status/navigation bar. `adb install -r` retornou `Success`; `dumpsys package` confirmou 0.9.0 no NX809J/API 36. APK SHA-256 `227B5F93157E2AB3ECA13FFCA0E1844909C08AC0782D2D45332F178A8A34E847`, 24.674.773 bytes.
 - **Limite** — A tela voltou a bloquear depois da instalação; a amostragem no compositor e a exibição dos percentis ainda não foram lidas do aparelho. Nenhuma tarefa do checklist foi marcada; o progresso continua **8/87**, M1 **2/7**. Nenhuma tela foi capturada e a webcam física não foi usada.
 - **Ferramenta de reteste** — `tools/phone_synthetic_roundtrip.ps1` automatiza o fluxo PC → Android → receptor FFmpeg, exige um único NX809J debug e recusa-se a iniciar se o ADB não confirmar que a tela está desbloqueada. O parser PowerShell passou; o ensaio de guarda foi executado com a tela bloqueada e abortou antes de iniciar processo local ou abrir a Activity. Após uma execução, o script encerra a Activity debug e os processos FFmpeg que iniciou. O fluxo do telefone aguarda o aparelho aberto; logs são temporários e locais.
+
+## Android 0.9.0 — round-trip sintético e tempos EGL — 2026-12-02
+
+- **Configuração** — NX809J/API 36 com Snapdragon Webcam Lab debug 0.9.0 (`versionCode=18`), PC e telefone na LAN. `tools/phone_synthetic_roundtrip.ps1` enviou vídeo sintético SRT ao telefone, que devolveu H.264/MPEG-TS/SRT a um receptor FFmpeg no PC por 18 s. A tela estava desbloqueada e o app em primeiro plano. Sem webcam, áudio, captura de tela ou alteração de Firewall.
+- **Entrada e saída** — A entrada SRT conectou; a telemetria registrou primeiro pacote MPEG-TS de 1316 bytes e `input_video_size=1280x720`. O receptor PC reconheceu H.264 1280×720 e recebeu **541 quadros em 18,00 s** (cerca de **30,1 FPS**). O app registrou `output_open=true` e `output_streaming=true`.
+- **FPS e tempos EGL** — Após a janela parcial de inicialização (18,6 FPS), as 19 janelas completas ficaram entre 29,7 e 30,2 FPS, com 30–31 amostras por janela. Percentis observados em cada janela, em milissegundos:
+
+  | Etapa medida | p50 observado | p95 observado | p99 observado |
+  | --- | ---: | ---: | ---: |
+  | `updateTexImage` + matriz/timestamp | 0,155–0,254 | 0,482–1,224 | 0,512–4,037 |
+  | EGL submit ao encoder | 0,411–0,617 | 0,870–2,895 | 0,933–2,895 |
+  | EGL submit à prévia | 0,510–0,732 | 0,787–1,942 | 0,916–2,242 |
+
+- **Interpretação e limites** — Os tempos EGL são duração de parede das chamadas medidas; não isolam tempo de GPU e não são latência de rede ou ponta a ponta. O receptor encerrou intencionalmente aos 18 s; o app então programou retry de saída para `socket_closed`. Como o fechamento foi o limite planejado do ensaio, isso não demonstra reconexão após falha independente nem estabilidade prolongada. Este reteste usou receptor FFmpeg; a gravação OBS sustentada registrada acima foi feita com o app 0.8.5, e precisa ser repetida com 0.9.0.
+- **Limpeza e progresso** — O script encerrou a Activity debug e seus processos FFmpeg. Não foi criada gravação de vídeo. Nenhum item foi marcado: total **8/87**, M1 **2/7**; `AND-02`, `AND-09` e `SPIKE-04` continuam abertos. Próximo passo: repetir no OBS com 0.9.0 e provocar uma interrupção controlada durante a transmissão para avaliar recuperação.
