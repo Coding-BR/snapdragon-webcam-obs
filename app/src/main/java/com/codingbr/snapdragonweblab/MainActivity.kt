@@ -2,6 +2,7 @@ package com.codingbr.snapdragonweblab
 
 import android.app.Activity
 import android.content.pm.ApplicationInfo
+import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -184,6 +185,31 @@ class MainActivity : Activity() {
             }
         }
         super.onDestroy()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+
+        when (intent.action) {
+            ACTION_DEBUG_CONNECT -> {
+                disconnect()
+                debugConnectEndpoint = intent.getStringExtra(EXTRA_DEBUG_INPUT_ENDPOINT)
+                debugOutputEndpoint = intent.getStringExtra(EXTRA_DEBUG_OUTPUT_ENDPOINT)
+                debugOutputAutoStarted = false
+                endpointField.setText(debugConnectEndpoint.orEmpty())
+                outputEndpointField.setText(debugOutputEndpoint.orEmpty())
+
+                if (debugConnectEndpoint.isNullOrBlank()) {
+                    status.text = "O comando de depuração não informou o endereço SRT de entrada"
+                } else if (frameBridge.decoderSurface != null) {
+                    connect()
+                }
+            }
+
+            ACTION_DEBUG_SRT_LOOPBACK -> runSrtLoopbackProbe()
+        }
     }
 
     private fun buildScreen(): View {

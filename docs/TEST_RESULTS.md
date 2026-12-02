@@ -175,3 +175,9 @@ Data: 2026-12-02
 - **Limpeza** — A fonte/cena temporária foi removida e a cena anterior restaurada. O OBS voltou à configuração original (WebSocket desligado, autenticação mantida, porta 4455); `stay-on` USB foi desativado. Nenhuma regra de firewall foi alterada.
 - **Progresso** — `SPIKE-04` continua pendente. M1 permanece em **2/7** e o total em **8/87**; falta manter a cena OBS ativa durante o fluxo completo e medir resolução, timestamps, recuperação e áudio.
 - **Artefato** — [registro sanitizado da sonda SRT no OBS](evidence/android_obs_srt_probe_2026-12-02.md).
+
+## Android 0.8.3 — comandos para Activity em primeiro plano — 2026-12-02
+
+- **Alteração** — `MainActivity.onNewIntent` passa a tratar `ACTION_DEBUG_CONNECT` e `ACTION_DEBUG_SRT_LOOPBACK` quando o Android entrega a ação à Activity que já está aberta. A nova sessão encerra a anterior, aplica os dois endpoints recebidos e permite iniciar novamente a saída de depuração sem `force-stop`.
+- **Build/instalação** — `:app:assembleDebug` passou; `adb install -r` retornou `Success`; o NX809J/API 36 informou `versionName=0.8.3`, `versionCode=11`. SHA-256: `E04C65FB6BDFE6ED97E541EEEBD1372C782CD70631E91F3FF630723D8B1AB029`.
+- **Limite** — O aparelho voltou ao estado de suspensão após a instalação; o reenvio do intent e o round-trip OBS com a cena mantida ativa ainda aguardam confirmação dinâmica. Nenhum item do plano foi marcado por esta alteração; o progresso continua **8/87**.
