@@ -67,6 +67,8 @@ class MainActivity : Activity() {
     private var videoWidth = 0
     private var videoHeight = 0
     private var debugConnectEndpoint: String? = null
+    private var debugOutputEndpoint: String? = null
+    private var debugOutputAutoStarted = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -110,7 +112,10 @@ class MainActivity : Activity() {
 
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     recordDebugSrtEvent("player_is_playing value=$isPlaying")
-                    if (isPlaying) status.text = "Recebendo vídeo do PC"
+                    if (isPlaying) {
+                        status.text = "Recebendo vídeo do PC"
+                        maybeStartDebugOutput()
+                    }
                 }
 
                 override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -121,6 +126,7 @@ class MainActivity : Activity() {
                         recordDebugSrtEvent("input_video_size=${videoSize.width}x${videoSize.height}")
                         Log.i(TAG, "input_video_size=${videoSize.width}x${videoSize.height}")
                         metrics.text = "Resolução recebida: ${videoSize.width}×${videoSize.height}\nFPS: ainda não medido\nProcessamento/saída OBS: pendentes"
+                        maybeStartDebugOutput()
                     }
                 }
 
@@ -140,6 +146,11 @@ class MainActivity : Activity() {
             intent.action == ACTION_DEBUG_CONNECT
         ) intent.getStringExtra(EXTRA_DEBUG_INPUT_ENDPOINT) else null
         debugConnectEndpoint?.let { endpointField.setText(it) }
+        debugOutputEndpoint = if (
+            applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
+            intent.action == ACTION_DEBUG_CONNECT
+        ) intent.getStringExtra(EXTRA_DEBUG_OUTPUT_ENDPOINT) else null
+        debugOutputEndpoint?.let { outputEndpointField.setText(it) }
         frameBridge.initialize { decoderSurface ->
             runOnUiThread {
                 player?.setVideoSurface(decoderSurface)
@@ -456,6 +467,14 @@ class MainActivity : Activity() {
         .replace(Regex("\\s+"), " ")
         .take(240)
 
+    private fun maybeStartDebugOutput() {
+        if (debugOutputAutoStarted || debugOutputEndpoint.isNullOrBlank()) return
+        if (videoWidth <= 0 || videoHeight <= 0 || player?.isPlaying != true) return
+        debugOutputAutoStarted = true
+        recordDebugSrtEvent("debug_output_autostart_requested")
+        startOutput()
+    }
+
     private fun startOutput() {
         val raw = outputEndpointField.text.toString().trim()
         val uri = Uri.parse(raw)
@@ -626,6 +645,7 @@ class MainActivity : Activity() {
         const val ACTION_DEBUG_CONNECT = "com.codingbr.snapdragonweblab.DEBUG_CONNECT"
         const val ACTION_DEBUG_SRT_LOOPBACK = "com.codingbr.snapdragonweblab.DEBUG_SRT_LOOPBACK"
         const val EXTRA_DEBUG_INPUT_ENDPOINT = "debug_input_endpoint"
+        const val EXTRA_DEBUG_OUTPUT_ENDPOINT = "debug_output_endpoint"
         private const val TAG = "SnapdragonWebcam"
         private const val MAX_DIAGNOSTICS_BYTES = 64 * 1024L
         private val DEBUG_LOG_LOCK = Any()

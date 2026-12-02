@@ -6,7 +6,7 @@ Projeto para usar a EMEET S600L ligada por USB ao PC, enviar o vídeo ao REDMAGI
 
 O plano oficial com 87 tarefas marcáveis está em [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md); a arquitetura está em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). **7/87 tarefas** têm evidência suficiente para serem marcadas como concluídas.
 
-O APK debug 0.8.0 compila e está instalado no NX809J/API 36. Em 02/12/2026, um envio sintético FFmpeg de 20 s concluiu handshake SRT; o app recebeu pacotes MPEG-TS de 1316 bytes, reportou vídeo 1280×720 e reprodução ativa. A telemetria registrou quadros no `SurfaceTexture` e nenhuma falha EGL/player durante o fluxo. A tela não foi capturada nesse ensaio, então a imagem visível da prévia permanece sem confirmação. O 0.8.0 acrescenta estados e erros de saída do StreamPack e conta quadros submetidos à superfície EGL do encoder; o caminho Android → receptor do PC/OBS ainda aguarda teste em execução. Áudio, recuperação de falha e latência também não foram validados. A EMEET S600L ainda não está disponível; use a fonte sintética até a validação física. O progresso oficial permanece **7/87 tarefas**; veja [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md).
+O APK debug 0.8.1 compila e está instalado no NX809J/API 36. Em 02/12/2026, um envio sintético FFmpeg de 20 s concluiu handshake SRT; o app recebeu pacotes MPEG-TS de 1316 bytes, reportou vídeo 1280×720 e reprodução ativa. A telemetria registrou quadros no `SurfaceTexture` e nenhuma falha EGL/player durante o fluxo. A tela não foi capturada nesse ensaio, então a imagem visível da prévia permanece sem confirmação. O 0.8.0 acrescenta estados e erros de saída do StreamPack e conta quadros submetidos à superfície EGL do encoder; o 0.8.1 adiciona início automático do retorno via ADB somente em build debug. O caminho Android → receptor do PC/OBS ainda aguarda teste em execução. Áudio, recuperação de falha e latência também não foram validados. A EMEET S600L ainda não está disponível; use a fonte sintética até a validação física. O progresso oficial permanece **7/87 tarefas**; veja [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md).
 
 O status detalhado é **7/87 tarefas concluídas**. Siga a ordem e marque cada critério somente com evidência no [plano oficial](docs/PROJECT_PLAN.md); consulte os [resultados de teste](docs/TEST_RESULTS.md).
 
@@ -67,5 +67,16 @@ Para testar o telefone como listener, coloque no app `srt://IPV4_DO_TELEFONE:999
 ```powershell
 .\tools\synthetic_srt_source.ps1 -Mode caller -DestinationAddress 'IPV4_DO_TELEFONE'
 ```
+
+No APK **debug**, o MCP/ADB pode configurar as duas pernas sem tocar na interface. Inicie primeiro um listener SRT no PC para o retorno; depois lance a atividade com os endereços locais:
+
+```powershell
+adb shell am start -n com.codingbr.snapdragonweblab/.MainActivity `
+  -a com.codingbr.snapdragonweblab.DEBUG_CONNECT `
+  --es debug_input_endpoint 'srt://IPV4_DO_TELEFONE:38627?mode=listener' `
+  --es debug_output_endpoint 'srt://IPV4_DO_PC:38628?mode=caller'
+```
+
+O app abre a entrada PC → telefone e inicia automaticamente a saída quando recebe o primeiro quadro. Envie o padrão sintético para a porta 38627 e confira no receptor PC a saída da porta 38628. Essa ação é habilitada somente em build debug; não abre a webcam nem captura a tela do telefone.
 
 PC e telefone precisam estar na mesma rede local. O script não altera regras do firewall. Veja o progresso e as evidências em `docs/PROJECT_PLAN.md` e `docs/TEST_RESULTS.md`.
