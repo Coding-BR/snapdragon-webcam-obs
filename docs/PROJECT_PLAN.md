@@ -1,123 +1,170 @@
-# Plano de implementação e validação V3
+# Plano mestre de execução
 
-Aplicativo Android para usar a EMEET S600L no REDMAGIC 11 Pro (NX809J), melhorar a imagem no telefone e enviar o resultado ao OBS pela rede local. A câmera interna é a fonte de desenvolvimento enquanto a S600L não estiver disponível. As referências de página abaixo são de `projeto_snapdragon_webcam_obs_v3.pdf`.
+Este é o checklist oficial do projeto. Ele combina os requisitos aproveitáveis do PDF V3 com a arquitetura corrigida pelo usuário. O PDF prevê a S600L ligada ao Android; para este projeto, essa parte foi substituída: a webcam externa liga somente ao PC. O REDMAGIC recebe o vídeo do PC, processa e devolve o resultado para o PC/OBS.
 
-## Como acompanhar
+## Estado atual
 
-- `[ ]` significa pendente. `[x]` significa que o critério daquela tarefa foi atendido com evidência. Os IDs permanecem os mesmos em commits, relatórios e discussões.
-- Cada tarefa contém a implementação ou verificação esperada. Quando uma tarefa exigir hardware ou uma medição, registre o resultado observado antes de marcá-la. Se já houver código e faltar validação, deixe a caixa aberta e anote o que avançou.
-- Registre a evidência em [TEST_RESULTS.md](TEST_RESULTS.md) ou em um relatório vinculado a ele. Use o ID da tarefa, commit ou versão do APK, ambiente, método, resultado e referência ao log ou artefato. Registre falhas e condições de reteste no mesmo lugar.
-- Ao concluir um lote, atualize as caixas e os registros correspondentes, faça o commit e publique no GitHub. Artefatos públicos devem omitir números de série, credenciais, rostos e outros dados pessoais.
+- Arquitetura do produto e especificação V3 revisadas e reconciliadas: concluído.
+- Protótipo Camera2 anterior: compilado e instalado como experimento, mas obsoleto para o fluxo acordado. Não conta como captura, processamento ou transmissão do MVP.
+- Próximo marco: prova de transporte sintético PC → Android → PC/OBS, antes de reescrever o app Android.
+- Webcam EMEET S600L ainda não disponível. Etapas com equipamento físico ficam pendentes até ela estar disponível; o restante deve avançar com padrões de vídeo sintéticos.
 
-## Ordem de trabalho
+## Regras de acompanhamento
 
-| Marco | O que comprova | Dependência |
-| --- | --- | --- |
-| Telefone → OBS | Captura interna, processamento compartilhado e transmissão H.264 com áudio na LAN. | NX809J e PC com OBS. |
-| Efeitos faciais 2D | Máscara, recortes e proteção em prévia 1080p30 com a câmera interna. A aceitação com a S600L é repetida depois. | Pipeline comum, compositor e teste com material de referência. |
-| MVP EMEET 1080p30 | S600L capturando, com controles, processamento sem IA e saída estável no OBS. | S600L, suporte USB validado e medição de 30 min. |
-| V3 integrada | Controles automáticos, perfis, fundo virtual, efeitos faciais e entrega documentada. | MVP, integração e verificações de regressão. |
-| Metas avançadas | 1080p60, 4K30 nativo, upscale, NPU e efeitos 3D avaliados conforme o perfil. | Medições próprias e hardware correspondente. |
+1. `[ ]` pendente; `[x]` concluído com evidência. Código escrito, sozinho, não conclui uma tarefa que pede validação.
+2. Ao concluir um item, acrescente em `docs/TEST_RESULTS.md`: ID, commit/APK, equipamento e versões, procedimento, valores observados e link para log/artefato. Registre também falhas e retestes.
+3. Uma fase termina quando todos os seus critérios de saída estão atendidos. Revise o checklist, faça commit e envie ao GitHub a cada fase concluída com sucesso.
+4. Não declarar suporte a um modo, controle, efeito ou acelerador sem medição no hardware correspondente. Diferencie captura nativa de upscale.
+5. Imagens, áudio, landmarks e métricas permanecem locais. Não adicionar upload, serviço em nuvem, root, bootloader, firmware ou comandos proprietários desconhecidos.
+6. Não marcar dependências de hardware como concluídas usando mocks. Mock valida o software; validação física continua separada.
 
-Começar por **BASE-04** e **PIPE-01**, seguidos de **PIPE-02** e **GPU-01** para ligar a captura e o compositor. A partir daí, desenvolver a saída OBS, os filtros e os efeitos 2D com a câmera interna. Em paralelo, avançar em **BASE-05/06** e **USB-01/02**. A partir de **USB-03**, a aceitação de USB depende da S600L. Os resultados de 1080p60, 4K30 e upscale são registrados por perfil.
+## Marcos e checklist
 
-O app deve processar dados localmente, manter o caminho sem IA e usar modelos pré-treinados. Preservar o firmware original da webcam. Nas interfaces USB, trabalhar com leitura de descritores e controles documentados dentro das faixas informadas.
+### M0 — Requisitos e arquitetura
 
-## 1. Base e auditoria · PDF pp. 8, 10
+- [x] **ARCH-01** Fixar o fluxo: S600L → USB do PC → agente Windows → rede local → REDMAGIC para processamento → rede local → PC/OBS. A webcam nunca se conecta ao telefone.
+- [x] **ARCH-02** Revisar as 14 páginas do PDF V3 e preservar requisitos úteis: modo sem IA, perfis, GPU, segmentação, efeitos faciais, controles, sincronismo, medição e entrega.
+- [x] **ARCH-03** Reconciliar os pontos incompatíveis do PDF: remover USB Host/UVC/HID do Android e mover captura, UVC/HID/UAC para o PC. Câmera interna do telefone não é fonte do produto.
+- [ ] **ARCH-04** Aprovar tecnicamente o transporte com a prova de conceito M1; registrar versões, licenças, topologia, portas e configuração de firewall em `docs/ARCHITECTURE.md`.
+- [ ] **ARCH-05** Fixar requisitos funcionais do primeiro MVP: iniciar/parar, seleção da câmera no PC, telefone conectado, vídeo de retorno no OBS, modo bypass e métricas visíveis.
 
-- [x] **BASE-01** Versionar o protótipo Kotlin com Gradle Wrapper e instruções de compilação e instalação. Evidência no commit `f3d1fc2` e no [README](../README.md).
-- [x] **BASE-02** Compilar o APK debug e instalar no NX809J com Android 16. Evidência em [TEST_RESULTS.md](TEST_RESULTS.md).
-- [x] **BASE-03** Confirmar prévia interna e diagnóstico de quadros. Evidência de prévia 1280×720, análise YUV 640×360, 14,3 FPS e p95 de 70 ms entre quadros analisados em observação curta. [TEST_RESULTS.md](TEST_RESULTS.md)
-- [ ] **BASE-04** Verificar o APK corrigido no aparelho. Confirmar câmera frontal e traseira, proporção, espelhamento, rotação, barras do sistema, pausa e retomada. Registrar o resultado por orientação.
-- [ ] **BASE-05** Fixar um commit do KrinikCam original, auditar dependências e licença, compilar isoladamente e medir o que funcionar com a câmera interna. Registrar se vale reaproveitar código ou manter o app Kotlin atual como base. Reabrir a parte USB da comparação com a webcam em mãos.
-- [ ] **BASE-06** Comparar os candidatos da especificação para UVC, MJPEG e transporte, incluindo DroidUVC, AndroidUSBCamera, libuvc, libjpeg-turbo e RootEncoder onde aplicável. Registrar a escolha, versão ou commit, licença, caminhos nativos ARM64 e limitações antes de incorporar código.
+**Saída de M0:** escopo e fluxo de dados documentados; seleção de transporte pendente da prova M1.
 
-## 2. Pipeline comum · PDF pp. 4, 5, 8, 9
+### M1 — Prova de transporte e risco técnico
 
-- [ ] **PIPE-01** Fazer `FrameSource` entregar quadros ou texturas ao pipeline. Definir formato, dimensão, metadados de cor, orientação, recorte, espelhamento, timestamp monotônico, origem e responsabilidade por liberar buffers. Comprovar que o consumidor recebe a mesma interface com Camera2 e com uma fonte sintética.
-- [ ] **PIPE-02** Ligar os contratos `FrameProcessor`, `MaskProvider` e `StreamSink` a um fluxo executável. Usar filas de 2–3 quadros, descartar atrasados, registrar perdas por etapa e demonstrar memória limitada sob carga.
-- [ ] **PIPE-03** Serializar abertura, configuração e encerramento da câmera, invalidando callbacks de sessões antigas. Validar permissão recusada, alternância de lente, saída e retorno do app e câmera ocupada.
-- [ ] **PIPE-04** Medir no NX809J os modos Camera2 suportados e a cadência real de captura, análise e saída em separado. Tentar 1080p30 e registrar o modo obtido. Selecionar uma alternativa de resolução ou FPS quando o modo solicitado falhar.
-- [ ] **PIPE-05** Implementar diagnóstico exportável por sessão. Incluir contagem de quadros, lacunas de timestamp, descarte por estágio, FPS, p50/p95/p99 por etapa, resolução, bitrate, RAM, temperatura/estado térmico, energia e uso de CPU/GPU, com backend de IA quando presente. Identificar métricas indisponíveis. Usar Perfetto, Thermal API e logs MediaCodec conforme aplicável.
-- [ ] **PIPE-06** Preparar uma cena ou fonte sintética reproduzível para validar cor, orientação, falhas e latência sem a S600L. Registrar comandos, configuração e versão dos materiais de teste.
+- [ ] **SPIKE-01** Gerar no PC uma cena sintética reproduzível (relógio/contador, carta de cores, movimento e padrão de teste) sem webcam física.
+- [ ] **SPIKE-02** Comparar WebRTC para PC → Android com SRT/MPEG-TS recebido no Android. Medir decodificação em Surface/texture, cópias, latência, reconexão, uso de CPU e estabilidade.
+- [ ] **SPIKE-03** No Android, receber os quadros sintéticos, aplicar um shader de identidade e codificar H.264 por hardware.
+- [ ] **SPIKE-04** Enviar o vídeo processado ao OBS no PC; verificar a fonte em cena, timestamps, resolução, FPS e recuperação após queda de rede.
+- [ ] **SPIKE-05** Comparar SRT e uma alternativa WebRTC/RTMP para Android → PC/OBS. Não assumir que RootEncoder recebe SRT: a documentação atual indica publicação SRT, enquanto a recepção exige outro componente.
+- [ ] **SPIKE-06** Validar áudio de referência e escolher uma destas rotas: áudio UAC do PC transportado pelo telefone ou áudio mantido no PC/OBS com compensação medida.
+- [ ] **SPIKE-07** Escolher e fixar dependências por versão e licença. Guardar um relatório curto com resultado, limitações e decisão, incluindo uma alternativa caso a rota escolhida falhe.
 
-## 3. Codificação, áudio e OBS · PDF pp. 5, 8, 9
+**Saída de M1:** um fluxo de vídeo sintético percorre PC → telefone → OBS, com plano de áudio e reconexão demonstrados. Se não atingir a meta, documentar a causa e trocar o transporte antes de avançar.
 
-- [ ] **OBS-01** Enviar a saída do compositor a uma Surface do MediaCodec com H.264 por hardware. Confirmar o codec escolhido, monotonicidade de PTS, configuração de bitrate e keyframes de 1–2 s. Preferir desativar B-frames quando suportado e avaliar H.265 separadamente se necessário.
-- [ ] **OBS-02** Implementar pelo menos um transporte de referência, SRT com papéis caller/listener documentados ou RTMP via servidor local. Demonstrar vídeo da câmera interna no OBS e registrar parâmetros e instruções de reprodução na LAN.
-- [ ] **OBS-03** Capturar áudio do telefone com permissão própria, fornecer a faixa ao transporte e alinhar relógios de áudio e vídeo. Validar a seleção de fonte e medir o desvio A/V no OBS. A fonte UAC será verificada em USB-08.
-- [ ] **OBS-04** Validar início, parada, queda e restauração da rede, reinício do receptor e mudança de perfil. Confirmar filas limitadas durante interrupções e retomada sem congelar a interface. Documentar configuração de acesso local, firewall e autenticação quando disponíveis.
-- [ ] **OBS-05** Fazer um ensaio do telefone ao OBS em 1080p30 ou registrar o modo atingido e seu gargalo. Medir FPS, perdas, desvio A/V e latência ponta a ponta conforme o protocolo abaixo.
+### M2 — Agente Windows e captura da webcam
 
-## 4. Processamento de imagem na GPU · PDF pp. 4–7, 9
+- [ ] **WIN-01** Definir o formato do agente Windows (serviço/CLI e interface local) e como ele inicia, para e expõe estado sem exigir conta ou nuvem.
+- [ ] **WIN-02** Enumerar dispositivos UVC no Windows com identificadores estáveis; permitir selecionar a S600L sem publicar número de série.
+- [ ] **WIN-03** Enumerar formatos, resoluções e FPS anunciados e distinguir modo pedido do modo realmente negociado.
+- [ ] **WIN-04** Capturar vídeo via API Windows validada (Media Foundation/Source Reader ou backend escolhido na M1), com timestamps monotônicos e encerramento/liberação corretos.
+- [ ] **WIN-05** Receber e decodificar MJPEG quando necessário; preservar as amostras originais em testes locais e validar matriz/faixa de cor.
+- [ ] **WIN-06** Implementar fonte sintética no mesmo contrato da webcam para desenvolvimento e regressão.
+- [ ] **WIN-07** Capturar áudio UAC via Windows quando anunciado; registrar timestamp, taxa, canais e dispositivo selecionado.
+- [ ] **WIN-08** Tratar desconexão, troca de modo, câmera ocupada, falha de permissão e reconexão sem travar ou reter o dispositivo.
+- [ ] **WIN-09** Criar interface local para câmera, resolução/FPS, endereço do telefone, conexão, iniciar/parar, áudio, logs e diagnósticos.
 
-- [ ] **GPU-01** Implementar o compositor OpenGL ES/EGL sobre texturas e o perfil Original com bypass. Validar cor, faixa, proporção e orientação com carta de cores e cena de referência. Preferir superfícies e texturas compartilhadas e medir cópias antes de considerar AHardwareBuffer ou Vulkan.
-- [ ] **GPU-02** Adicionar conversão de cor, curva de tons, contraste, LUT e nitidez moderada. Permitir comparação A/B com a fonte original e aplicar a mesma composição à prévia e ao encoder.
-- [ ] **GPU-03** Adicionar redução conservadora de ruído espacial e temporal e tratamento de blocos MJPEG e cintilação. Rejeitar histórico em movimento, medir artefatos contra o bypass e repetir o teste de blocos com MJPEG real em USB-06.
-- [ ] **GPU-04** Adicionar medição de histograma, saturação de realces, ruído em regiões estáticas, movimento e nitidez, com região facial quando disponível. Validar sinais em cenas conhecidas e entregar os valores ao ajuste automático.
-- [ ] **GPU-05** Implementar a degradação térmica observável. Desativar upscale caro, reduzir frequência de máscara e denoise, depois reduzir FPS ou resolução. Aceitar apenas com perfil e logs mostrando a transição e com a proteção térmica do Android preservada.
+**Saída de M2:** câmera ou fonte sintética estável no agente; detalhes do modo negociado e timestamps disponíveis.
 
-## 5. Efeitos faciais 2D · PDF pp. 11–14
+### M3 — Aplicativo Android como processador remoto
 
-- [ ] **FACE-01** Integrar MediaPipe Face Landmarker em `LIVE_STREAM` sobre imagem reduzida. Fixar versões e hash dos pesos e validar timestamps, recorte, rotação, escala e espelhamento dos landmarks.
-- [ ] **FACE-02** Importar PNG/WebP local com validação de tamanho e transparência. Ancorar máscara 2D à cabeça e oferecer prévia com escala, rotação, deslocamento, cor e opacidade. Demonstrar troca de efeito durante saída ativa.
-- [ ] **FACE-03** Implementar recortes pelos contornos reais das pálpebras e lábios. Permitir olhos e boca independentes, ajuste de margens, suavização e estabilidade. Testar fala e piscadas.
-- [ ] **FACE-04** Fazer a saída protegida depender do compositor. Quando o rastreamento falhar, expirar, sair do quadro ou ficar abaixo da confiança, exibir tela neutra ou fallback totalmente opaco. Começar com 0,7 de confiança e 100 ms de idade máxima, com retorno dos recortes somente após estabilidade. Validar troca de fonte, efeito e perfil com a proteção ativa.
-- [ ] **FACE-05** Tratar múltiplos rostos cobrindo todos ou bloqueando a saída até selecionar o alvo. Verificar a cobertura dos outros rostos após a seleção. Salvar presets versionados com asset, transformações, recortes, margens, suavização, proteção, fundo e qualidade. Manter quadros e landmarks no dispositivo e explicar na interface os limites da proteção visual.
-- [ ] **FACE-06** Validar a prévia 2D em 1080p30 primeiro no telefone com fala, piscadas, óculos, barba, baixa luz, rotação, aproximação, oclusão e múltiplos rostos. Anotar atraso, tremor e desalinhamento. Com a saída OBS disponível, inspecionar quadro a quadro durante falhas e exigir zero quadros crus e zero vazamentos das regiões bloqueadas.
-- [ ] **FACE-07** Repetir o ensaio de proteção e alinhamento com a S600L, incluindo desconexão USB. Medir durante 30–60 min com efeitos ativos, compilando desempenho e segurança visual. Manter o caso aberto se algum quadro cru passar durante a falha.
+- [ ] **AND-01** Remover Camera2, permissão `CAMERA` e inicialização da câmera interna. O telefone não captura a webcam nem abre sua própria câmera no fluxo normal.
+- [ ] **AND-02** Implementar tela de conexão com o agente do PC, estado de transporte, resolução/FPS, início/parada e erro recuperável.
+- [ ] **AND-03** Implementar receiver do protocolo escolhido na M1 e decodificar com MediaCodec acelerado quando compatível.
+- [ ] **AND-04** Definir `Frame` com timestamp monotônico, formato, matriz/faixa de cor, orientação, dimensão e propriedade de liberação.
+- [ ] **AND-05** Manter filas limitadas a 2–3 quadros, descartar quadros vencidos e medir perdas/atrasos por etapa.
+- [ ] **AND-06** Implementar cadeia `FrameSource → FrameProcessor → StreamSink`, usando entrada de rede e saída codificada de rede; fornecer `BypassProcessor` idempotente.
+- [ ] **AND-07** Compor na GPU (OpenGL ES/EGL no primeiro perfil), com opção de bypass e uma textura de saída que alimenta o encoder.
+- [ ] **AND-08** Codificar H.264 por hardware e encaminhar vídeo processado ao PC/OBS pelo protocolo decidido. Reportar codec real, resolução, bitrate e timestamps.
+- [ ] **AND-09** Implementar ciclo de vida de rede e codec: pausa, saída, tela apagada, troca de rede, telefone desconectado, reconexão e liberação de recursos.
+- [ ] **AND-10** Adicionar diagnóstico local por sessão: FPS, p50/p95/p99 por estágio, descartes, resolução, bitrate, memória, temperatura e estado CPU/GPU/NPU quando disponível.
 
-## 6. Aquisição da EMEET S600L · PDF pp. 2–4, 8, 10
+**Saída de M3:** build ARM64 conecta ao agente, processa quadros recebidos, retorna vídeo e não pede acesso à câmera do telefone.
 
-- [ ] **USB-01** Preparar seleção por USB Host, permissão explícita, enumeração, tratamento de eventos e testes com descritores sintéticos. Abrir por `UsbManager` e `UsbDeviceConnection`, sem root ou acesso direto a `/dev/video*` e `/dev/hidraw`.
-- [ ] **USB-02** Adaptar o backend UVC ao contrato do pipeline e definir propriedade exclusiva da sessão USB. Validar liberação de interfaces, recursos e buffers com fixtures antes do teste físico.
-- [ ] **USB-03** Inventariar a S600L real em leitura. Exportar VID/PID, revisão, velocidade negociada, interfaces UVC/HID/UAC, endpoints, terminais, unidades, modos e controles. Registrar firmware apenas se exposto por acesso documentado e mascarar o serial.
-- [ ] **USB-04** Verificar OTG, energia e dados simultâneos com hub alimentado, além de Ethernet quando disponível. Registrar cabo, hub e topologia e demonstrar remoção e reconexão sem travar o app.
-- [ ] **USB-05** Validar negociação real de 1080p30 em MJPEG e registrar modos 1080p60 MJPEG, 4K30 e YUY2 quando anunciados e viáveis. Conferir modo negociado, cadência, tamanho dos quadros e perdas. Registrar modos indisponíveis.
-- [ ] **USB-06** Decodificar MJPEG e encaminhar quadros ao compositor com os timestamps originais. Validar cor, faixa e subamostragem. Com gravação local autorizada, comparar amostras MJPEG originais com as decodificadas e evitar recompressões intermediárias.
-- [ ] **USB-07** Validar perda de sinal, retirada de cabo, retomada, câmera usada por outro app e transição manual entre Camera2 e UVC. Confirmar que sessões antigas liberem os recursos e que a proteção permaneça efetiva na transição.
-- [ ] **USB-08** Verificar a entrada UAC da webcam, se anunciada, e o fallback para microfone do telefone. Medir sincronismo no OBS nas combinações suportadas de captura, áudio e alimentação.
+### M4 — Integração com OBS e áudio
 
-## 7. Controles físicos e perfis · PDF pp. 3, 6, 8
+- [ ] **OBS-01** Documentar e automatizar a configuração de entrada do OBS; preferir SRT/MPEG-TS se confirmado na M1. Quando aplicável, usar Media Source em modo listener.
+- [ ] **OBS-02** Validar vídeo retornado no OBS a 1080p30 com fonte sintética, overlay/contador visível e nenhuma captura direta da câmera pelo Android.
+- [ ] **OBS-03** Selecionar uma única rota de áudio, documentar relógio, amostragem, canais e atraso configurável.
+- [ ] **OBS-04** Medir desvio A/V no início e fim de sessão e manter ≤50 ms no perfil MVP.
+- [ ] **OBS-05** Testar start/stop, perda de Wi-Fi, mudança de endereço, receptor reiniciado e retomada sem congelamento permanente.
+- [ ] **OBS-06** Validar firewall local e limitar a comunicação às portas/protocolos documentados; mostrar endereço e estado para ajudar diagnóstico.
 
-- [ ] **CTRL-01** Implementar `CameraControlBackend` com leituras UVC de suporte e de faixa, conforme disponíveis. Exibir somente controles suportados e usar unidades, limites, passos e defaults reportados pela câmera. Exportar a matriz de controles confirmados.
-- [ ] **CTRL-02** Implementar escrita para a lista de controles autorizados pela especificação, incluindo exposição, ganho, foco, zoom, brilho, contraste, saturação, matiz, gamma, nitidez, balanço de branco, anticintilação e contraluz. Serializar no worker USB, respeitar limites e timeout, confirmar com leitura e verificar a restauração de estados iniciais.
-- [ ] **CTRL-03** Adaptar ao Android apenas os relatórios conhecidos de iluminação do `emeetctl`. Verificar VID/PID, interface, ID, tamanho e revisão do relatório. Demonstrar que falha ou falta de HID deixa o vídeo ativo. Preservar o firmware e manter alterações restritas aos controles documentados.
-- [ ] **CTRL-04** Implementar Original, Natural, Pouca luz, Estúdio e Manual. Permitir restaurar valores, congelar ajustes e visualizar mudanças. Testar que perfis com a mesma intenção funcionam nas fontes disponíveis e lidam com controles ausentes.
-- [ ] **CTRL-05** Implementar ajuste automático opcional. Usar métricas de GPU-04, histerese, ajustes lentos iniciais de 0,5–2 s, tempo para estabilizar e limite de exposição compatível com o FPS. Na falha de leitura, interromper o ajuste, avisar e manter a transmissão. Comparar com a origem em pouca luz, movimento e iluminação com cintilação.
+**Saída de M4:** vídeo e áudio utilizáveis no OBS e retomada documentada em rede local.
 
-## 8. Segmentação, modo sem IA e recursos avançados · PDF pp. 5, 7–9, 11–14
+### M5 — Aprimoramento clássico de imagem e perfis
 
-- [ ] **IA-01** Implementar modo sem IA com captura, controles, filtros convencionais e OBS funcionais mesmo sem modelo ou acelerador disponíveis. Usar upscale convencional para a comparação de referência e testar a troca de modo.
-- [ ] **IA-02** Integrar segmentação pré-treinada local em resolução reduzida, com refinamento temporal e de bordas na GPU. Implementar remover, desfocar e substituir fundo. Comparar cabelo, movimento e pouca luz com a referência.
-- [ ] **IA-03** Auditar os pesos, sua licença e hash, conversão e redistribuição de runtimes antes de empacotar. Comparar CPU/GPU com Qualcomm QNN/QAIRT quando disponível. Confirmar execução real no backend selecionado e comparar latência, qualidade de landmarks e custo de cópia.
-- [ ] **IA-04** Avaliar restauração temporal e upscale leve convencional e por IA, com movimento, textura e temperatura. Comparar 1080p60 original, 1080p60 melhorado, 4K30 nativo e 1080p ampliado. Entregar o parecer e deixar o recurso experimental desligado por padrão.
-- [ ] **IA-05** Implementar importação validada de GLB/glTF e render de objeto 3D e avatar completo se a etapa avançada for adotada. Verificar pose, materiais, iluminação, oclusão, fallback opaco e, quando disponível, expressões por blendshapes. Testar junto de fundo e upscale conforme o orçamento térmico.
+- [ ] **IMG-01** Criar perfis Original (bypass), Natural, Pouca luz, Estúdio e Manual, com troca sem reiniciar a conexão.
+- [ ] **IMG-02** Implementar correção de cor, contraste, curva tonal, LUT e nitidez moderada na GPU; comparar A/B com bypass.
+- [ ] **IMG-03** Implementar denoise/deblocking conservador; rejeitar histórico temporal quando houver movimento e medir ghosting/flicker.
+- [ ] **IMG-04** Medir histograma, clipping, ruído em áreas estáticas, movimento e nitidez; exibir indisponibilidade de qualquer métrica.
+- [ ] **IMG-05** Validar cor, faixa, proporção, crop, rotação e espelhamento com padrões sintéticos e carta de cores.
+- [ ] **IMG-06** Implementar adaptação térmica observável: desligar primeiro processamento caro e IA opcional, depois reduzir FPS/resolução conforme perfil; nunca sobrepor proteções térmicas do Android.
 
-## 9. Aceitação e entrega · PDF pp. 9, 10, 14
+**Saída de M5:** filtros convencionais e modo bypass funcionam no caminho transmitido, com estado comparável e métricas.
 
-- [ ] **ENT-01** Registrar baseline da S600L no PC e no Android em bypass, com a mesma cena, distância e iluminação e com resolução e bitrate equivalentes onde possível. Repetir com controles, GPU e GPU + IA. Medir clipping, ruído, nitidez, cor quando calibrada, cintilação e ghosting.
-- [ ] **ENT-02** Validar S600L → Android → OBS em 1080p30 por 30 min, com ≥29,7 FPS sustentados, perdas ≤1%, p95 ponta a ponta ≤250 ms e desvio A/V ≤50 ms. Registrar modo, configurações e resultados do ensaio.
-- [ ] **ENT-03** Validar a V3 integrada com filtros, perfis, segmentação e efeitos 2D, incluindo proteção, rotação e reconexão USB/rede. Repetir as medições de imagem, estabilidade e A/V com os efeitos ativos e vincular a evidência de FACE-07.
-- [ ] **ENT-04** Avaliar a meta 1080p60 por 60 min com filtros e segmentação, ≥59,4 FPS, perdas ≤1%, p95 ponta a ponta ≤150 ms em LAN cabeada e desvio A/V ≤50 ms. Medir 4K30 nativo separadamente se negociado. Registrar resultados alcançados e limitações por perfil.
-- [ ] **ENT-05** Entregar APK debug compatível com ARM64, hash, código versionado e instruções de build, instalação e OBS. Juntar inventário USB, controles suportados, presets, logs, resultados dos ensaios, vídeo A/B com imagem autorizada e relatório de licenças e limitações. Antes de marcar qualquer marco como entregue, conferir todos os critérios correspondentes.
+### M6 — Rastreamento facial e efeitos 2D protegidos
+
+- [ ] **FACE-01** Auditar MediaPipe Face Landmarker, versões, modelo, licença e custo no REDMAGIC antes de incluir no APK.
+- [ ] **FACE-02** Executar rastreamento assíncrono em resolução reduzida e sincronizar resultados ao timestamp; corrigir crop, rotação, escala e espelhamento.
+- [ ] **FACE-03** Importar PNG/WebP local validado e ancorar máscara 2D a landmarks com escala, rotação, deslocamento e opacidade configuráveis.
+- [ ] **FACE-04** Implementar recortes dos contornos reais dos olhos e lábios, independentes, com margem e suavização.
+- [ ] **FACE-05** Implementar seleção/cobertura de múltiplos rostos e presets versionados para asset, recortes, fundo e qualidade.
+- [ ] **FACE-06** No modo protegido, produzir somente composição segura. Se rastreamento falhar, ficar vencido, perder rosto ou codec/modelo falhar, cobrir tudo com fallback opaco ou tela neutra; nunca retornar vídeo cru.
+- [ ] **FACE-07** Inspecionar saída OBS quadro a quadro com fala, piscadas, óculos, barba, pouca luz, rotação, oclusão e múltiplos rostos; exigir zero quadros crus durante falhas provocadas.
+- [ ] **FACE-08** Informar que a máscara visual não anonimiza voz, corpo, cenário nem outras características identificáveis.
+
+**Saída de M6:** máscara 2D ao vivo e proteção contra falha comprovada na saída que chega ao OBS.
+
+### M7 — Segmentação e IA opcional
+
+- [ ] **AI-01** Manter o aplicativo funcional sem IA/modelo/rede; bypass e filtros clássicos continuam disponíveis.
+- [ ] **AI-02** Auditar modelo pré-treinado, peso, licença, hash, runtime e redistribuição antes de empacotar.
+- [ ] **AI-03** Implementar segmentação local reduzida e refinamento na GPU; oferecer remover, desfocar e substituir fundo.
+- [ ] **AI-04** Comparar CPU/GPU e QNN/QAIRT somente se o backend puder ser executado e medido neste dispositivo; não inferir uso da NPU pelo nome do SoC.
+- [ ] **AI-05** Testar cabelo, movimento, baixa luz, bordas, temperatura e custo de cópia; manter o recurso opcional e desligável.
+- [ ] **AI-06** Avaliar upscale convencional e IA, 4K nativo e ampliado separadamente. Manter super-resolução experimental desligada por padrão até apresentar benefício mensurado.
+
+**Saída de M7:** IA opcional local, licenciada e medida, com modo sem IA sempre operacional.
+
+### M8 — Controles da S600L no PC
+
+- [ ] **CTRL-01** Com a S600L conectada ao PC, registrar VID/PID, revisão, velocidade USB, interfaces UVC/HID/UAC, endpoints, modos e controles; mascarar serial.
+- [ ] **CTRL-02** Consultar suporte/faixas/defaults de controles UVC antes de exibi-los; não assumir unidades nem controles disponíveis.
+- [ ] **CTRL-03** Implementar somente controles suportados e autorizados: exposição, ganho, foco, zoom, brilho, contraste, saturação, matiz, gamma, nitidez, balanço de branco, anticintilação e contraluz.
+- [ ] **CTRL-04** Serializar comandos no PC, respeitar faixa/passo/timeout, confirmar com leitura e salvar/restaurar somente valores iniciais conhecidos.
+- [ ] **CTRL-05** Auditar relatório HID da luz S600L a partir de fonte verificável e validar VID/PID, interface, report ID e tamanho. Não varrer comandos. Falha de HID não pode parar vídeo.
+- [ ] **CTRL-06** Implementar ajuste automático opcional e lento (intervalos iniciais 0,5–2 s), com histerese, trava manual e fallback que mantém a transmissão.
+- [ ] **CTRL-07** Validar perfis Original, Natural, Pouca luz, Estúdio e Manual na câmera real e registrar controles ausentes.
+
+**Saída de M8:** controles e luz funcionam pelo PC em escopo documentado, sem firmware alterado.
+
+### M9 — Validação física e metas de desempenho
+
+- [ ] **HW-01** Com a S600L disponível, validar cabo, USB host do PC, descritores e estabilidade; a webcam continua conectada somente ao PC.
+- [ ] **HW-02** Medir modos realmente negociados, incluindo 1080p30/60 MJPEG e 4K30 quando anunciados; registrar YUY2 e limite de largura de banda.
+- [ ] **HW-03** Validar webcam direta no PC como baseline e comparar com telefone em bypass, filtros e IA usando a mesma cena, luz, enquadramento e bitrate.
+- [ ] **HW-04** Executar MVP 1080p30 por 30 min: ≥29,7 FPS sustentados, perdas ≤1%, latência ponta a ponta p95 ≤250 ms e desvio A/V ≤50 ms.
+- [ ] **HW-05** Executar perfil 1080p60 por 60 min: ≥59,4 FPS, perdas ≤1%, p95 ≤150 ms em LAN cabeada e desvio A/V ≤50 ms.
+- [ ] **HW-06** Avaliar 4K30 nativo apenas se negociado e sustentável; medir temperatura e codec. Identificar explicitamente upscale de 1080p.
+- [ ] **HW-07** Executar duração com filtros, segmentação e efeitos ativos; registrar FPS, latência, picos térmicos, memória, falhas e retomada.
+- [ ] **HW-08** Se S600L estiver indisponível, manter HW-01–08 pendentes e publicar apenas os resultados sintéticos/telefone, identificados como tais.
+
+### M10 — Produto, documentação e publicação
+
+- [ ] **REL-01** Remover código morto Camera2/UVC-Android, permissões e dependências que não fazem parte da arquitetura final.
+- [ ] **REL-02** Preparar distribuição do agente Windows e do APK ARM64, configuração inicial, logs e instruções de rede local.
+- [ ] **REL-03** Fixar dependências, registrar licenças e hashes dos modelos; gerar inventário de componentes e limitações conhecidas.
+- [ ] **REL-04** Documentar instalação em ordem: agente PC, webcam no PC, OBS, telefone na mesma rede, emparelhamento local, iniciar fluxo.
+- [ ] **REL-05** Fazer uma compilação limpa e validar instalação, atualização, remoção, conexão, uso offline de internet e desinstalação.
+- [ ] **REL-06** Publicar código, releases e relatórios sem rostos, áudios, serial, IP público, credenciais ou dados privados.
+- [ ] **REL-07** Conferir que os critérios M0–M10 e limitações de hardware estejam refletidos no README antes de declarar o aplicativo completo.
+
+**Definição de concluído do produto:** M1–M7 e M10 aprovados, integração OBS/áudio utilizável, critérios de proteção facial aprovados se o modo protegido for oferecido, e M8–M9 aprovados quando a S600L estiver disponível. Relatórios devem separar o que foi demonstrado sinteticamente do que foi validado no hardware físico.
 
 ## Protocolo de medição
 
-- Execute as variantes na mesma cena e registre iluminação, distância, fonte, modo negociado, tempo de execução, codec, bitrate, transporte, aparelho, versão de Android e versão do OBS. Compare saídas com o mesmo modo e bitrate quando possível.
-- Registre quadros na aquisição, no processamento, na codificação e na chegada ao OBS. Declare a janela e o denominador usados para calcular as perdas. Registre FPS, percentis de intervalos e tempos por estágio separadamente.
-- Para latência ponta a ponta, capture um marcador visual com tempo conhecido na cena e compare a ocorrência na saída OBS. Use um evento simultâneo de áudio e vídeo para medir o desvio A/V no início e no fim. Separe o intervalo entre frames da latência ponta a ponta.
-- Para proteção facial, grave localmente a saída OBS com material autorizado, provoque falhas planejadas e inspecione a sequência quadro a quadro. Registre o intervalo avaliado, quantos quadros foram examinados e quaisquer regiões expostas.
-- Identifique cenário, versão, ferramentas e condições térmicas no relatório. Para tarefas objetivas, um resultado abaixo da meta fica registrado como pendente. Para tarefas de avaliação experimental, o relatório pode documentar tanto adoção quanto descarte.
+- Anotar commit, versão do agente/APK, PC, Windows, telefone/Android, OBS, transporte, resolução/FPS negociados, codec, bitrate, rede e duração.
+- Registrar quadros recebidos no PC, enviados ao telefone, processados, codificados e recebidos no OBS. Informar denominador e janela de perda.
+- Usar timestamp monotônico por quadro e marcador visual para medir p50/p95/p99 e latência ponta a ponta. Não usar o intervalo entre quadros como substituto da latência.
+- Medir sincronismo com evento audiovisual simultâneo no começo e no fim do ensaio.
+- Para modo protegido, provocar falha e inspecionar quadro a quadro a saída observada no OBS. Guardar apenas material de teste autorizado.
 
-## Modelo de registro
+## Referências técnicas
 
-| ID | Commit/APK e ambiente | Método e duração | Resultado versus critério | Evidência e pendências |
-| --- | --- | --- | --- | --- |
-| ID da tarefa | Versão e equipamentos | Passos para reproduzir | Valores observados e decisão | Link para log, relatório ou artefato |
-
-## Referências Android
-
-- [Prévia Camera2 e orientação](https://developer.android.com/media/camera/camera2/camera-preview)
-- [Suporte a superfícies redimensionáveis](https://developer.android.com/codelabs/android-camera2-preview)
-- [Tratamento das barras do sistema](https://developer.android.com/codelabs/edge-to-edge)
+- [PDF de especificação V3](C:/Users/adria/Downloads/projeto_snapdragon_webcam_obs_v3.pdf)
+- [Windows: captura de áudio/vídeo com Media Foundation](https://learn.microsoft.com/en-us/windows/win32/medfound/audio-video-capture-in-media-foundation)
+- [Android: API MediaCodec](https://developer.android.com/reference/android/media/MediaCodec)
+- [OBS: guia de SRT](https://obsproject.com/kb/srt-protocol-streaming-guide)
+- [RootEncoder: código SRT](https://github.com/pedroSG94/RootEncoder/blob/master/library/src/main/java/com/pedro/library/srt/SrtStream.kt)
+- [RootEncoder: discussão sobre recepção SRT no Android](https://github.com/pedroSG94/RootEncoder/discussions/1979)

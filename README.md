@@ -1,34 +1,32 @@
 # Snapdragon Webcam Lab
 
-Protótipo Android em Kotlin para validar no REDMAGIC 11 Pro (NX809J) o caminho de captura e diagnóstico antes de existir a webcam EMEET S600L. No estágio atual, a fonte temporária é a câmera interna do telefone.
+Projeto para usar a EMEET S600L ligada por USB ao PC, enviar o vídeo ao REDMAGIC 11 Pro para processamento local e retornar a saída ao PC/OBS. A webcam não será conectada ao smartphone.
 
-## Estado atual
+## Estado
 
-- Prévia local via Camera2 usando a câmera frontal ou traseira.
-- Análise de quadros YUV em baixa resolução, com FPS, p95 do intervalo entre quadros e luminância média estimada.
-- Sem gravação de quadros ou vídeo, conexão de rede, envio de dados, root ou comandos ao firmware.
-- A webcam USB/UVC, controles HID, efeitos faciais, processamento GPU/NPU e saída para OBS ainda não foram implementados nem validados.
+O plano oficial está em [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md) e a arquitetura acordada em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). A captura Camera2 que existia era apenas um protótipo anterior e não faz parte do fluxo pretendido. O próximo trabalho é comprovar o transporte de vídeo sintético PC → Android → OBS.
 
-## Compilar e instalar
+Ainda não há implementação funcional do fluxo final. A webcam S600L também não está disponível para validação física. Os números do protótipo Camera2 estão preservados como evidência histórica, sem representar desempenho do produto.
 
-Requisitos: JDK 17+, Android SDK Platform 36 e um dispositivo Android 9 ou posterior.
+## Arquitetura-alvo
+
+1. Conectar a webcam por USB ao computador.
+2. O agente Windows captura e envia vídeo e áudio pela rede local.
+3. O Android recebe os quadros, processa-os no telefone e envia o resultado ao PC.
+4. O OBS recebe a imagem processada no PC.
+
+O plano inclui modo sem IA, filtros GPU, perfis, efeitos faciais, proteção contra falhas, áudio sincronizado, diagnósticos, controles UVC/HID no PC e validação por fases. Veja os critérios e o status por tarefa no plano.
+
+## Histórico do protótipo antigo
+
+O app Camera2 anterior ainda existe no código, mas será removido ao executar `AND-01`. Ele pediu permissão para a câmera interna do telefone e não deve ser tratado como teste da webcam USB, do transporte de rede ou do OBS.
+
+## Construção
+
+O protótipo antigo pode ser compilado com JDK 17+ e Android SDK 36:
 
 ```powershell
 .\gradlew.bat assembleDebug
-adb install -r app\build\outputs\apk\debug\app-debug.apk
-adb shell am start -n com.codingbr.snapdragonweblab/.MainActivity
 ```
 
-Na primeira abertura, conceda a permissão de câmera no próprio Android. A permissão é usada somente para a prévia e a análise local.
-
-## Organização
-
-- `FrameSource`: contrato de fonte de quadros para manter Camera2 e futura captura UVC separadas.
-- `Camera2PhoneSource`: backend provisório da câmera interna, usado para validar o pipeline no aparelho.
-- `MainActivity`: prévia e métricas locais.
-- [Plano do projeto](docs/PROJECT_PLAN.md) com checklist, ordem de implementação e critérios de aceitação da V3.
-- [Registro de validação](docs/TEST_RESULTS.md) com resultados vinculados às tarefas do plano.
-
-## Próxima etapa
-
-Confirmar no NX809J a prévia corrigida (BASE-04) e entregar quadros com timestamps ao pipeline comum (PIPE-01). A câmera interna permite avançar no compositor, no OBS e nos efeitos faciais enquanto a S600L não estiver disponível.
+Esse comando só valida o protótipo Camera2 atual até `AND-01` ser concluído. Instruções finais de instalação serão publicadas em `REL-04`.
