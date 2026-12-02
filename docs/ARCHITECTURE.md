@@ -30,7 +30,14 @@ Não assumir que SRT é bidirecional no mesmo aplicativo Android. `srtdroid` exp
 
 A implementação atual liga `Media3 decoder Surface → SurfaceTexture/OES → EGL/GLES identity pass → Surface do encoder StreamPack → SRT caller`. A prévia visual é outra superfície EGL; o timestamp do decoder é aplicado somente à superfície de encode e os buffers de vértice/textura são reutilizados. Isso comprova apenas que a integração compila: ainda não há evidência de quadro recebido pelo NX809J, encoder funcional em tempo de execução ou imagem no OBS. StreamPack aceita fontes Surface; RootEncoder não oferece recepção SRT/listener segundo seu mantenedor e não é candidato para a entrada Android.
 
-Hipótese inicial a medir: entrada PC → Android por WebRTC; saída Android → OBS por SRT/MPEG-TS. Alternativa: entrada SRT com receiver Android validado. A decisão precisa incluir latência ponta a ponta, uso de CPU, cópias, áudio, reconexão, dependências e licenças.
+Hipótese de implementação a medir: SRT/MPEG-TS nas duas pernas. WebRTC continua como alternativa para comparação, não como decisão descartada. A decisão precisa incluir latência ponta a ponta, uso de CPU, cópias, áudio, reconexão, dependências e licenças.
+
+## Comparativo documental de transporte (ainda sem medição)
+
+- **SRT direto** — `srtdroid` fornece socket SRT Android e já está integrado como candidato de entrada; StreamPack fornece candidato de saída SRT pela superfície EGL. O OBS documenta SRT em Media Source com formato MPEG-TS e modo listener. Para a rede local atual, isso evita adicionar servidor de mídia e sinalização. A implementação ainda precisa ser exercitada de ponta a ponta.
+- **WebRTC/WHIP** — A documentação do OBS apresenta WHIP como publicação do OBS para um endpoint/serviço WHIP, com URL e bearer token; isso não corresponde a uma fonte WebRTC local nativa na cena do OBS. Para PC → Android e retorno Android → OBS, seria necessário implementar negociação e sinalização e adicionar um receptor compatível no OBS ou um relay. MediaMTX documenta WebRTC e SRT, mas sua inclusão acrescentaria um processo local, configuração e portas de serviço.
+- **Direção provisória** — Priorizar o teste SRT direto por já corresponder às interfaces do app e do OBS. Manter WebRTC como alternativa se a medição no aparelho não atingir as metas de latência/reconexão. Essa é uma inferência de integração a partir das documentações; ainda não é uma decisão M1 nem substitui medições de latência, CPU, cópias, áudio e reconexão.
+- **Android e rede local** — O app compila com SDK 37, mas atualmente aponta `targetSdk 35`; as proteções de rede local do Android 17/API 37 são obrigatórias para apps que também apontam target 37 ou superior. Antes de elevar o target, declarar e solicitar `ACCESS_LOCAL_NETWORK` em runtime e validar negação/revogação. Para target abaixo de 37, a documentação atual indica concessão implícita temporária; não adicionar a permissão antes da mudança de target.
 
 ## Contratos de dados
 
@@ -55,6 +62,9 @@ O frame que sai do agente deve transportar timestamp monotônico, dimensão, FPS
 - [Media Foundation: captura UVC e Source Reader](https://learn.microsoft.com/en-us/windows/win32/medfound/audio-video-capture-in-media-foundation)
 - [Android MediaCodec](https://developer.android.com/reference/android/media/MediaCodec)
 - [Guia SRT do OBS](https://obsproject.com/kb/srt-protocol-streaming-guide)
+- [Guia WHIP/WebRTC do OBS](https://obsproject.com/kb/whip-streaming-guide)
+- [MediaMTX: publicação e leitura por protocolo](https://github.com/bluenviron/mediamtx/blob/main/docs/2-features/03-publish-and-read.md)
+- [Android: permissão de rede local](https://developer.android.com/privacy-and-security/local-network-permission)
 - [RootEncoder SrtStream](https://github.com/pedroSG94/RootEncoder/blob/master/library/src/main/java/com/pedro/library/srt/SrtStream.kt)
 - [RootEncoder: discussão sobre receiver SRT](https://github.com/pedroSG94/RootEncoder/discussions/1979)
 - [srtdroid: API SRT de baixo nível para Android](https://github.com/ThibaultBee/srtdroid)
