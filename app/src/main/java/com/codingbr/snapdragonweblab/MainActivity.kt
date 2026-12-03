@@ -72,6 +72,8 @@ class MainActivity : Activity() {
     private var outputIsStreaming = false
     private var outputFailure: String? = null
     private var outputFramesSubmitted = 0L
+    private var inputFramesDecoded = 0L
+    private var previewFramesSubmitted = 0L
     private var videoWidth = 0
     private var videoHeight = 0
     private var inputFps = 0.0
@@ -118,6 +120,10 @@ class MainActivity : Activity() {
             },
             onDecodedFrame = { count, timestampNs, width, height ->
                 recordDebugSrtEvent("decoded_frame_available count=$count timestamp_ns=$timestampNs size=${width}x$height")
+                runOnUiThread {
+                    inputFramesDecoded = count
+                    updateInputMetrics()
+                }
             },
             onDecodedFps = { fps, elapsedRealtimeNs ->
                 val fpsText = String.format(Locale.US, "%.1f", fps)
@@ -136,6 +142,10 @@ class MainActivity : Activity() {
             },
             onPreviewFrameSubmitted = { count, timestampNs, width, height ->
                 recordDebugSrtEvent("preview_surface_frame_submitted count=$count timestamp_ns=$timestampNs size=${width}x$height")
+                runOnUiThread {
+                    previewFramesSubmitted = count
+                    updateInputMetrics()
+                }
             },
             onFrameTimingSnapshot = { snapshot, elapsedRealtimeNs ->
                 val summary = formatFrameTiming(snapshot)
@@ -586,7 +596,7 @@ class MainActivity : Activity() {
         }
         val fps = if (inputFps > 0.0) String.format(Locale.US, "%.1f", inputFps) else "--"
         val timing = renderTimingSummary ?: "Tempos de processamento EGL: aguardando quadros"
-        metrics.text = "Resolução recebida: $resolution\nFPS decodificados na ponte EGL: $fps\n$timing\n$runtimeDiagnosticsSummary\nLatência ponta a ponta/perdas de rede: não medidas"
+        metrics.text = "Resolução recebida: $resolution\nFPS decodificados na ponte EGL: $fps\nQuadros na ponte EGL: $inputFramesDecoded · prévia: $previewFramesSubmitted · encoder: $outputFramesSubmitted\nContadores locais por etapa; não representam perdas de rede.\n$timing\n$runtimeDiagnosticsSummary\nLatência ponta a ponta/perdas de rede: não medidas"
     }
 
     private fun formatFrameTiming(snapshot: FrameTimingSnapshot): String = listOf(

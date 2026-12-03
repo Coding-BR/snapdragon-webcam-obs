@@ -89,8 +89,8 @@ if (-not $Serial) {
 
 Assert-PhoneUnlocked
 $packageInfo = Invoke-Adb @('shell', 'dumpsys', 'package', $packageName)
-if ($packageInfo -notmatch 'versionName=0\.9\.1' -or $packageInfo -notmatch 'versionCode=19') {
-    throw 'Install Snapdragon Webcam Lab 0.9.1 before this test.'
+if ($packageInfo -notmatch 'versionName=0\.9\.2' -or $packageInfo -notmatch 'versionCode=20') {
+    throw 'Install Snapdragon Webcam Lab 0.9.2 before this test.'
 }
 [void](Invoke-Adb @('shell', 'run-as', $packageName, 'id'))
 [void](Invoke-Adb @('shell', 'run-as', $packageName, 'rm', '-f', 'files/srt_diagnostics.log'))
@@ -152,6 +152,7 @@ try {
     $returnLog = Get-Content -LiteralPath $receiverStderr -Raw
     $inputOpenSeen = $phoneDiagnostics -match "open_begin mode=caller .*port=$InputPort"
     $inputVideoSeen = $phoneDiagnostics -match 'input_video_size=\d+x\d+'
+    $encoderSurfaceSeen = $phoneDiagnostics -match 'encoder_surface_frame_submitted count=[1-9]\d*'
     $timingSeen = $phoneDiagnostics -match 'frame_timing .*texture_update_samples=\d+'
     $resourceLines = @($phoneDiagnostics -split "`r?`n" | Where-Object { $_ -match '\bruntime_resources\b' })
     $resourceValuesSeen = $false
@@ -166,17 +167,22 @@ try {
     }
     $frameMatches = [regex]::Matches($returnLog, 'frame=\s*(\d+)')
     $returnedFrames = if ($frameMatches.Count) { [int]$frameMatches[$frameMatches.Count - 1].Groups[1].Value } else { 0 }
+    $returnH264Seen = $returnLog -match '(?im)Video:\s*h264\b'
+    $returnResolutionSeen = $returnLog -match '(?im)Video:.*\b1280x720\b'
 
     Write-Host "Phone input caller connected: $inputOpenSeen"
     Write-Host "Phone decoded video dimensions: $inputVideoSeen"
+    Write-Host "Frames submitted to Android encoder surface: $encoderSurfaceSeen"
     Write-Host "Local EGL timing sample logged: $timingSeen"
     Write-Host "Runtime resource samples logged: $($resourceLines.Count)"
     Write-Host "Runtime CPU and memory values available: $resourceValuesSeen"
+    Write-Host "PC received H.264 1280x720: $($returnH264Seen -and $returnResolutionSeen)"
     Write-Host "Frames received by PC return listener: $returnedFrames"
     Write-Host "Phone diagnostics: $diagnosticsPath"
     Write-Host "FFmpeg return log: $receiverStderr"
-    if (-not $inputOpenSeen -or -not $inputVideoSeen -or -not $timingSeen -or
-        $resourceLines.Count -lt 2 -or -not $resourceValuesSeen -or $returnedFrames -le 0) {
+    if (-not $inputOpenSeen -or -not $inputVideoSeen -or -not $encoderSurfaceSeen -or -not $timingSeen -or
+        $resourceLines.Count -lt 2 -or -not $resourceValuesSeen -or
+        -not $returnH264Seen -or -not $returnResolutionSeen -or $returnedFrames -le 0) {
         throw 'The synthetic round-trip or runtime diagnostics did not meet all evidence checks; inspect the local logs before retrying.'
     }
     $success = $true
