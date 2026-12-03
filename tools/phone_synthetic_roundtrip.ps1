@@ -93,6 +93,7 @@ if ($packageInfo -notmatch 'versionName=0\.9\.1' -or $packageInfo -notmatch 'ver
     throw 'Install Snapdragon Webcam Lab 0.9.1 before this test.'
 }
 [void](Invoke-Adb @('shell', 'run-as', $packageName, 'id'))
+[void](Invoke-Adb @('shell', 'run-as', $packageName, 'rm', '-f', 'files/srt_diagnostics.log'))
 
 $testDirectory = Join-Path $env:TEMP ("snapdragon-roundtrip-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $testDirectory | Out-Null
@@ -152,17 +153,31 @@ try {
     $inputOpenSeen = $phoneDiagnostics -match "open_begin mode=caller .*port=$InputPort"
     $inputVideoSeen = $phoneDiagnostics -match 'input_video_size=\d+x\d+'
     $timingSeen = $phoneDiagnostics -match 'frame_timing .*texture_update_samples=\d+'
+    $resourceLines = @($phoneDiagnostics -split "`r?`n" | Where-Object { $_ -match '\bruntime_resources\b' })
+    $resourceValuesSeen = $false
+    foreach ($resourceLine in $resourceLines) {
+        if ($resourceLine -match '\bcpu_device_capacity_pct=(?<cpu>na|\d+(?:\.\d+)?)\s+processor_count=(?<processors>\d+)\s+app_pss_mib=(?<pss>na|\d+(?:\.\d+)?)\s+ram_available_mib=(?<available>na|\d+(?:\.\d+)?)\s+ram_total_mib=(?<total>na|\d+(?:\.\d+)?)\s+low_memory=(?:true|false|na)\s+thermal=\S+') {
+            if ($Matches.cpu -ne 'na' -and $Matches.pss -ne 'na' -and
+                $Matches.available -ne 'na' -and $Matches.total -ne 'na' -and
+                [int]$Matches.processors -gt 0) {
+                $resourceValuesSeen = $true
+            }
+        }
+    }
     $frameMatches = [regex]::Matches($returnLog, 'frame=\s*(\d+)')
     $returnedFrames = if ($frameMatches.Count) { [int]$frameMatches[$frameMatches.Count - 1].Groups[1].Value } else { 0 }
 
     Write-Host "Phone input caller connected: $inputOpenSeen"
     Write-Host "Phone decoded video dimensions: $inputVideoSeen"
     Write-Host "Local EGL timing sample logged: $timingSeen"
+    Write-Host "Runtime resource samples logged: $($resourceLines.Count)"
+    Write-Host "Runtime CPU and memory values available: $resourceValuesSeen"
     Write-Host "Frames received by PC return listener: $returnedFrames"
     Write-Host "Phone diagnostics: $diagnosticsPath"
     Write-Host "FFmpeg return log: $receiverStderr"
-    if (-not $inputOpenSeen -or -not $inputVideoSeen -or -not $timingSeen -or $returnedFrames -le 0) {
-        throw 'The synthetic round-trip did not meet all evidence checks; inspect the local logs before retrying.'
+    if (-not $inputOpenSeen -or -not $inputVideoSeen -or -not $timingSeen -or
+        $resourceLines.Count -lt 2 -or -not $resourceValuesSeen -or $returnedFrames -le 0) {
+        throw 'The synthetic round-trip or runtime diagnostics did not meet all evidence checks; inspect the local logs before retrying.'
     }
     $success = $true
 } finally {
