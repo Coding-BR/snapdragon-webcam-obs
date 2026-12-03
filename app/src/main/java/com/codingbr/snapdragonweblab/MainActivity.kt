@@ -74,6 +74,7 @@ class MainActivity : Activity() {
     private var outputFramesSubmitted = 0L
     private var inputFramesDecoded = 0L
     private var previewFramesSubmitted = 0L
+    private var nonMonotonicTimestampDrops = 0L
     private var videoWidth = 0
     private var videoHeight = 0
     private var inputFps = 0.0
@@ -144,6 +145,15 @@ class MainActivity : Activity() {
                 recordDebugSrtEvent("preview_surface_frame_submitted count=$count timestamp_ns=$timestampNs size=${width}x$height")
                 runOnUiThread {
                     previewFramesSubmitted = count
+                    updateInputMetrics()
+                }
+            },
+            onNonMonotonicFrameTimestamp = { count, timestampNs, previousTimestampNs, width, height ->
+                recordDebugSrtEvent(
+                    "non_monotonic_decoder_pts count=$count timestamp_ns=$timestampNs previous_timestamp_ns=$previousTimestampNs size=${width}x$height encoder_frame_skipped=true"
+                )
+                runOnUiThread {
+                    nonMonotonicTimestampDrops = count
                     updateInputMetrics()
                 }
             },
@@ -516,6 +526,7 @@ class MainActivity : Activity() {
             else -> "Conectando ao PC…"
         }
         inputFps = 0.0
+        nonMonotonicTimestampDrops = 0L
         renderTimingSummary = null
         frameBridge.resetFpsWindow()
         metrics.text = "Android caller → PC listener $host:${uri.port} • aguardando MPEG-TS"
@@ -551,6 +562,7 @@ class MainActivity : Activity() {
         frameBridge.resetFpsWindow()
         status.text = "Desconectado"
         inputFps = 0.0
+        nonMonotonicTimestampDrops = 0L
         renderTimingSummary = null
         videoWidth = 0
         videoHeight = 0
@@ -596,7 +608,7 @@ class MainActivity : Activity() {
         }
         val fps = if (inputFps > 0.0) String.format(Locale.US, "%.1f", inputFps) else "--"
         val timing = renderTimingSummary ?: "Tempos de processamento EGL: aguardando quadros"
-        metrics.text = "Resolução recebida: $resolution\nFPS decodificados na ponte EGL: $fps\nQuadros na ponte EGL: $inputFramesDecoded · prévia: $previewFramesSubmitted · encoder: $outputFramesSubmitted\nContadores locais por etapa; não representam perdas de rede.\n$timing\n$runtimeDiagnosticsSummary\nLatência ponta a ponta/perdas de rede: não medidas"
+        metrics.text = "Resolução recebida: $resolution\nFPS decodificados na ponte EGL: $fps\nQuadros na ponte EGL: $inputFramesDecoded · prévia: $previewFramesSubmitted · encoder: $outputFramesSubmitted\nPTS repetidos/retrocedidos ignorados no encoder: $nonMonotonicTimestampDrops\nContadores locais por etapa; não representam perdas de rede.\n$timing\n$runtimeDiagnosticsSummary\nLatência ponta a ponta/perdas de rede: não medidas"
     }
 
     private fun formatFrameTiming(snapshot: FrameTimingSnapshot): String = listOf(

@@ -9,6 +9,7 @@ param(
     [int]$OutputPort = 39713,
     [ValidateRange(5, 120)]
     [int]$DurationSeconds = 18,
+    [switch]$TraceTimestamps,
     [string]$FfmpegPath
 )
 
@@ -89,8 +90,8 @@ if (-not $Serial) {
 
 Assert-PhoneUnlocked
 $packageInfo = Invoke-Adb @('shell', 'dumpsys', 'package', $packageName)
-if ($packageInfo -notmatch 'versionName=0\.9\.2' -or $packageInfo -notmatch 'versionCode=20') {
-    throw 'Install Snapdragon Webcam Lab 0.9.2 before this test.'
+if ($packageInfo -notmatch 'versionName=0\.9\.3' -or $packageInfo -notmatch 'versionCode=21') {
+    throw 'Install Snapdragon Webcam Lab 0.9.3 before this test.'
 }
 [void](Invoke-Adb @('shell', 'run-as', $packageName, 'id'))
 [void](Invoke-Adb @('shell', 'run-as', $packageName, 'rm', '-f', 'files/srt_diagnostics.log'))
@@ -113,10 +114,9 @@ $success = $false
 
 try {
     Write-Host "Local synthetic-only test; no webcam or phone screen capture. Logs: $testDirectory"
-    $receiverArguments = @(
-        '-hide_banner', '-loglevel', 'info', '-i', $receiverUrl,
-        '-t', "$DurationSeconds", '-an', '-f', 'null', 'NUL'
-    )
+    $receiverArguments = @('-hide_banner', '-loglevel', 'info', '-i', $receiverUrl)
+    if ($TraceTimestamps) { $receiverArguments += @('-vf', 'showinfo') }
+    $receiverArguments += @('-t', "$DurationSeconds", '-an', '-f', 'null', 'NUL')
     $receiver = Start-Process -FilePath $FfmpegPath -ArgumentList $receiverArguments -WindowStyle Hidden `
         -RedirectStandardOutput $receiverStdout -RedirectStandardError $receiverStderr -PassThru
     Start-Sleep -Seconds 2
@@ -144,15 +144,39 @@ try {
         throw "Return receiver did not finish within $($DurationSeconds + 30) seconds."
     }
     $receiver.Refresh()
-    if ($receiver.ExitCode -ne 0) { throw "FFmpeg return receiver failed with exit code $($receiver.ExitCode)." }
     Start-Sleep -Seconds 1
 
     $phoneDiagnostics = Invoke-Adb @('shell', 'run-as', $packageName, 'cat', 'files/srt_diagnostics.log')
     Set-Content -LiteralPath $diagnosticsPath -Value $phoneDiagnostics -Encoding UTF8
     $returnLog = Get-Content -LiteralPath $receiverStderr -Raw
+    $receiverExitCode = $receiver.ExitCode
+    $receiverFinalStatsSeen = $returnLog -match '(?im)^\s*frame=\s*\d+.*\bLsize='
+    $timestampWarningSeen = $returnLog -match '(?i)non monotonically increasing dts|non-monotonic dts'
+    $receiverFatalErrorSeen = $returnLog -match '(?im)(Conversion failed|Error while decoding|Error writing|Could not write|Failed to open|I/O error|non monotonically increasing dts|non-monotonic dts)'
+    if (-not $receiver.HasExited) {
+        throw "FFmpeg return receiver did not exit after its duration; inspect $receiverStderr."
+    }
+    if ($null -ne $receiverExitCode -and $receiverExitCode -ne 0) {
+        throw "FFmpeg return receiver failed with exit code $receiverExitCode. See $receiverStderr"
+    }
+    if (-not $receiverFinalStatsSeen -or $receiverFatalErrorSeen) {
+        throw "FFmpeg return receiver did not produce a clean final decode summary. See $receiverStderr"
+    }
+    if ($null -eq $receiverExitCode) {
+        Write-Warning 'Windows did not expose the FFmpeg exit code; process exit and clean final decode statistics are used for receiver validation.'
+    }
+    $showInfoMatches = [regex]::Matches($returnLog, '\bn:\s*(?<frame>\d+)\s+pts:\s*(?<pts>-?\d+)\s+pts_time:')
+    $nonMonotonicPtsCount = 0
+    $previousPts = $null
+    foreach ($match in $showInfoMatches) {
+        $currentPts = [long]$match.Groups['pts'].Value
+        if ($null -ne $previousPts -and $currentPts -le $previousPts) { $nonMonotonicPtsCount++ }
+        $previousPts = $currentPts
+    }
     $inputOpenSeen = $phoneDiagnostics -match "open_begin mode=caller .*port=$InputPort"
     $inputVideoSeen = $phoneDiagnostics -match 'input_video_size=\d+x\d+'
     $encoderSurfaceSeen = $phoneDiagnostics -match 'encoder_surface_frame_submitted count=[1-9]\d*'
+    $nonMonotonicFrameDrops = [regex]::Matches($phoneDiagnostics, 'non_monotonic_decoder_pts .*encoder_frame_skipped=true').Count
     $timingSeen = $phoneDiagnostics -match 'frame_timing .*texture_update_samples=\d+'
     $resourceLines = @($phoneDiagnostics -split "`r?`n" | Where-Object { $_ -match '\bruntime_resources\b' })
     $resourceValuesSeen = $false
@@ -173,16 +197,21 @@ try {
     Write-Host "Phone input caller connected: $inputOpenSeen"
     Write-Host "Phone decoded video dimensions: $inputVideoSeen"
     Write-Host "Frames submitted to Android encoder surface: $encoderSurfaceSeen"
+    Write-Host "Non-monotonic decoder PTS frames skipped before encoder: $nonMonotonicFrameDrops"
     Write-Host "Local EGL timing sample logged: $timingSeen"
     Write-Host "Runtime resource samples logged: $($resourceLines.Count)"
     Write-Host "Runtime CPU and memory values available: $resourceValuesSeen"
     Write-Host "PC received H.264 1280x720: $($returnH264Seen -and $returnResolutionSeen)"
+    Write-Host "FFmpeg non-monotonic DTS warning: $timestampWarningSeen"
+    if ($TraceTimestamps) { Write-Host "FFmpeg showinfo PTS samples: $($showInfoMatches.Count); non-monotonic samples: $nonMonotonicPtsCount" }
     Write-Host "Frames received by PC return listener: $returnedFrames"
     Write-Host "Phone diagnostics: $diagnosticsPath"
     Write-Host "FFmpeg return log: $receiverStderr"
-    if (-not $inputOpenSeen -or -not $inputVideoSeen -or -not $encoderSurfaceSeen -or -not $timingSeen -or
+    if (-not $inputOpenSeen -or -not $inputVideoSeen -or -not $encoderSurfaceSeen -or
+        $nonMonotonicFrameDrops -gt 0 -or -not $timingSeen -or
         $resourceLines.Count -lt 2 -or -not $resourceValuesSeen -or
-        -not $returnH264Seen -or -not $returnResolutionSeen -or $returnedFrames -le 0) {
+        -not $returnH264Seen -or -not $returnResolutionSeen -or $returnedFrames -le 0 -or
+        $timestampWarningSeen -or ($TraceTimestamps -and ($showInfoMatches.Count -eq 0 -or $nonMonotonicPtsCount -gt 0))) {
         throw 'The synthetic round-trip or runtime diagnostics did not meet all evidence checks; inspect the local logs before retrying.'
     }
     $success = $true

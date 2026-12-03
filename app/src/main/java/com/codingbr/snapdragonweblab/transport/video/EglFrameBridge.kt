@@ -28,6 +28,7 @@ class EglFrameBridge(
     private val onDecodedFps: (Double, Long) -> Unit = { _, _ -> },
     private val onEncoderFrameSubmitted: (Long, Long, Int, Int) -> Unit = { _, _, _, _ -> },
     private val onPreviewFrameSubmitted: (Long, Long, Int, Int) -> Unit = { _, _, _, _ -> },
+    private val onNonMonotonicFrameTimestamp: (Long, Long, Long, Int, Int) -> Unit = { _, _, _, _, _ -> },
     private val onFrameTimingSnapshot: (FrameTimingSnapshot, Long) -> Unit = { _, _ -> },
 ) : SurfaceTexture.OnFrameAvailableListener {
     private val renderThread = HandlerThread("snapdragon-frame-bridge").apply { start() }
@@ -55,6 +56,8 @@ class EglFrameBridge(
     private var textureLocation = -1
     private var matrixLocation = -1
     private var decodedFrameCount = 0L
+    private var lastFrameTimestampNs: Long? = null
+    private var nonMonotonicTimestampCount = 0L
     private var fpsWindowStartNs = 0L
     private var fpsWindowFrameCount = 0L
     private var timingWindowStartNs = 0L
@@ -128,6 +131,20 @@ class EglFrameBridge(
             surfaceTexture.updateTexImage()
             surfaceTexture.getTransformMatrix(textureMatrix)
             val timestampNs = surfaceTexture.timestamp
+            val previousTimestampNs = lastFrameTimestampNs
+            val timestampIsMonotonic = previousTimestampNs == null || timestampNs > previousTimestampNs
+            if (!timestampIsMonotonic) {
+                nonMonotonicTimestampCount++
+                onNonMonotonicFrameTimestamp(
+                    nonMonotonicTimestampCount,
+                    timestampNs,
+                    checkNotNull(previousTimestampNs),
+                    frameWidth,
+                    frameHeight,
+                )
+            } else if (timestampNs > 0L) {
+                lastFrameTimestampNs = timestampNs
+            }
             val observedElapsedNs = SystemClock.elapsedRealtimeNanos()
             textureUpdateTimings.add(observedElapsedNs - textureUpdateStartedNs)
             decodedFrameCount++
@@ -149,7 +166,9 @@ class EglFrameBridge(
                 Log.i(TAG, "decoded_frames=$decodedFrameCount timestamp_ns=$timestampNs observed_elapsed_ns=$observedElapsedNs size=${frameWidth}x$frameHeight")
                 onDecodedFrame(decodedFrameCount, timestampNs, frameWidth, frameHeight)
             }
-            val encoderSubmitNs = drawTarget(encoderTarget, timestampNs)
+            // A duplicate/regressing presentation timestamp cannot form a valid encoder timeline.
+            // Keep the preview current, but do not submit that frame to the encoder.
+            val encoderSubmitNs = if (timestampIsMonotonic) drawTarget(encoderTarget, timestampNs) else 0L
             if (encoderSubmitNs > 0L) encoderSubmitTimings.add(encoderSubmitNs)
             val previewSubmitNs = drawTarget(previewTarget, timestampNs)
             if (previewSubmitNs > 0L) previewSubmitTimings.add(previewSubmitNs)
@@ -163,6 +182,8 @@ class EglFrameBridge(
         handler.post {
             fpsWindowStartNs = 0L
             fpsWindowFrameCount = 0L
+            lastFrameTimestampNs = null
+            nonMonotonicTimestampCount = 0L
             timingWindowStartNs = 0L
             textureUpdateTimings.clear()
             encoderSubmitTimings.clear()
