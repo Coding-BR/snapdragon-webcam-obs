@@ -89,8 +89,8 @@ if (-not $Serial) {
 
 Assert-PhoneUnlocked
 $packageInfo = Invoke-Adb @('shell', 'dumpsys', 'package', $packageName)
-if ($packageInfo -notmatch 'versionName=0\.9\.0' -or $packageInfo -notmatch 'versionCode=18') {
-    throw 'Install Snapdragon Webcam Lab 0.9.0 before this test.'
+if ($packageInfo -notmatch 'versionName=0\.9\.1' -or $packageInfo -notmatch 'versionCode=19') {
+    throw 'Install Snapdragon Webcam Lab 0.9.1 before this test.'
 }
 [void](Invoke-Adb @('shell', 'run-as', $packageName, 'id'))
 

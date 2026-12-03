@@ -31,6 +31,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import com.codingbr.snapdragonweblab.diagnostics.RuntimeDiagnosticsSampler
 import com.codingbr.snapdragonweblab.transport.video.EglFrameBridge
 import com.codingbr.snapdragonweblab.transport.video.FrameTimingSnapshot
 import com.codingbr.snapdragonweblab.transport.video.StreamPackSurfaceSource
@@ -75,6 +76,8 @@ class MainActivity : Activity() {
     private var videoHeight = 0
     private var inputFps = 0.0
     private var renderTimingSummary: String? = null
+    private var runtimeDiagnosticsSummary = "Recursos do telefone: aguardando sessão"
+    private lateinit var runtimeDiagnosticsSampler: RuntimeDiagnosticsSampler
     private var debugConnectEndpoint: String? = null
     private var debugOutputEndpoint: String? = null
     private var debugOutputAutoStarted = false
@@ -93,6 +96,15 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        runtimeDiagnosticsSampler = RuntimeDiagnosticsSampler(applicationContext) { snapshot ->
+            runOnUiThread {
+                if (inputConnectionRequested) {
+                    runtimeDiagnosticsSummary = snapshot.displayText()
+                    recordDebugSrtEvent(snapshot.diagnosticLine())
+                    updateInputMetrics()
+                }
+            }
+        }
         if (Build.VERSION.SDK_INT < 35) {
             window.statusBarColor = BACKGROUND
             window.navigationBarColor = BACKGROUND
@@ -235,6 +247,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         inputConnectionRequested = false
+        runtimeDiagnosticsSampler.close()
         cancelInputReconnect()
         outputConnectionRequested = false
         outputGeneration++
@@ -487,6 +500,7 @@ class MainActivity : Activity() {
             return
         }
         val activePlayer = player ?: return
+        runtimeDiagnosticsSampler.start()
         status.text = when {
             isRetry -> "Reconectando ao fluxo do PC…"
             else -> "Conectando ao PC…"
@@ -514,6 +528,8 @@ class MainActivity : Activity() {
 
     private fun disconnect() {
         inputConnectionRequested = false
+        runtimeDiagnosticsSampler.stop()
+        runtimeDiagnosticsSummary = "Recursos do telefone: amostragem parada"
         inputReconnectAttempts = 0
         activeInputEndpoint = null
         cancelInputReconnect()
@@ -535,8 +551,11 @@ class MainActivity : Activity() {
         if (!inputConnectionRequested || inputReconnectRunnable != null) return
         if (inputReconnectAttempts >= RECONNECT_DELAYS_MS.size) {
             inputConnectionRequested = false
+            runtimeDiagnosticsSampler.stop()
+            runtimeDiagnosticsSummary = "Recursos do telefone: amostragem parada"
             status.text = "Reconexão automática esgotada · toque Conectar para tentar novamente"
             recordDebugSrtEvent("input_reconnect_exhausted reason=$reason")
+            updateInputMetrics()
             return
         }
 
@@ -567,7 +586,7 @@ class MainActivity : Activity() {
         }
         val fps = if (inputFps > 0.0) String.format(Locale.US, "%.1f", inputFps) else "--"
         val timing = renderTimingSummary ?: "Tempos de processamento EGL: aguardando quadros"
-        metrics.text = "Resolução recebida: $resolution\nFPS decodificados na ponte EGL: $fps\n$timing\nLatência ponta a ponta/perdas de rede: não medidas"
+        metrics.text = "Resolução recebida: $resolution\nFPS decodificados na ponte EGL: $fps\n$timing\n$runtimeDiagnosticsSummary\nLatência ponta a ponta/perdas de rede: não medidas"
     }
 
     private fun formatFrameTiming(snapshot: FrameTimingSnapshot): String = listOf(
