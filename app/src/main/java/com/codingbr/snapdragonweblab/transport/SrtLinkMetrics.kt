@@ -15,12 +15,13 @@ data class SrtLinkMetricsSnapshot(
     val retransmittedPacketsTotal: Long,
     val droppedPacketsTotal: Long,
     val bufferMs: Int,
+    val tsbpdDelayMs: Int,
 ) {
     fun displayText(): String =
         "$direction: fluxo ${number(rateMbps)} Mb/s · banda estimada ${number(estimatedBandwidthMbps)} Mb/s · " +
             "RTT ${number(rttMs)} ms · variação RTT EWMA ${rttVariationEwmaMs?.let(::number) ?: "aguardando"} ms · " +
             "perdas acum. $lostPacketsTotal · retrans. acum. $retransmittedPacketsTotal · " +
-            "descartes acum. $droppedPacketsTotal · fila $bufferMs ms"
+            "descartes acum. $droppedPacketsTotal · fila $bufferMs ms · TSBPD $tsbpdDelayMs ms"
 
     fun diagnosticEvent(): String {
         val prefix = if (direction == INPUT_LABEL) "srt_input_stats" else "srt_output_stats"
@@ -28,7 +29,7 @@ data class SrtLinkMetricsSnapshot(
         return "$prefix rate_mbps=${number(rateMbps)} estimated_bandwidth_mbps=${number(estimatedBandwidthMbps)} " +
             "rtt_ms=${number(rttMs)} rtt_variation_ewma_ms=$variation " +
             "lost_packets_total=$lostPacketsTotal retransmitted_packets_total=$retransmittedPacketsTotal " +
-            "dropped_packets_total=$droppedPacketsTotal buffer_ms=$bufferMs"
+            "dropped_packets_total=$droppedPacketsTotal buffer_ms=$bufferMs tsbpd_delay_ms=$tsbpdDelayMs"
     }
 
     private fun number(value: Double): String =
@@ -71,6 +72,7 @@ fun Stats.toSrtReceiveMetrics(rttVariationEwmaMs: Double?) = SrtLinkMetricsSnaps
     retransmittedPacketsTotal = pktRetransTotal.toLong(),
     droppedPacketsTotal = pktRcvDropTotal.toLong(),
     bufferMs = msRcvBuf,
+    tsbpdDelayMs = msRcvTsbPdDelay,
 )
 
 fun Stats.toSrtSendMetrics(rttVariationEwmaMs: Double?) = SrtLinkMetricsSnapshot(
@@ -83,4 +85,5 @@ fun Stats.toSrtSendMetrics(rttVariationEwmaMs: Double?) = SrtLinkMetricsSnapshot
     retransmittedPacketsTotal = pktRetransTotal.toLong(),
     droppedPacketsTotal = pktSndDropTotal.toLong(),
     bufferMs = msSndBuf,
+    tsbpdDelayMs = msSndTsbPdDelay,
 )

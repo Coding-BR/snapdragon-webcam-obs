@@ -25,6 +25,7 @@ import androidx.media3.common.C
 import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DataSource
+import io.github.thibaultbee.srtdroid.core.enums.SockOpt
 import io.github.thibaultbee.srtdroid.core.enums.Transtype
 import io.github.thibaultbee.srtdroid.core.extensions.connect
 import io.github.thibaultbee.srtdroid.core.models.MsgCtrl
@@ -77,8 +78,17 @@ class SrtDataSource(
             val caller = SrtSocket()
             socket = caller
             caller.connect(srtUrl)
-            record("caller_connected")
-            Log.i(TAG, "caller_connected")
+            val negotiatedReceiverLatencyMs = runCatching {
+                caller.getSockFlag(SockOpt.RCVLATENCY) as? Int
+            }.getOrNull()
+            val negotiatedPeerLatencyMs = runCatching {
+                caller.getSockFlag(SockOpt.PEERLATENCY) as? Int
+            }.getOrNull()
+            val connectionEvent = "caller_connected requested_latency_ms=${srtUrl.latencyInMs ?: "na"} " +
+                "negotiated_receiver_latency_ms=${negotiatedReceiverLatencyMs ?: "na"} " +
+                "negotiated_peer_latency_ms=${negotiatedPeerLatencyMs ?: "na"}"
+            record(connectionEvent)
+            Log.i(TAG, connectionEvent)
             uri = Uri.parse(srtUrl.srtUri.toString())
             opened = true
             transferStarted(dataSpec)
