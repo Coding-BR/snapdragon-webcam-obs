@@ -51,6 +51,10 @@ As portas 9998 e 9999 são valores de configuração sugeridos, não serviços p
 
 O aplicativo Android declara `INTERNET`. Os scripts não criam nem alteram regras do Firewall. Se o perfil de rede do Windows bloquear o tráfego, o operador deve permitir manualmente o executável/processo e a porta UDP escolhidos apenas na rede privada local; não encaminhar essas portas no roteador nem expor o listener à Internet. A configuração automática e o teste de negação do Firewall continuam pendentes.
 
+### IA local e telemetria
+
+O `FaceLandmarker` do MediaPipe Tasks é candidato para landmarks e blendshapes, mas ainda não foi integrado. A política oficial informa que quadros são processados no dispositivo e não enviados ao Google, porém métricas de desempenho/uso das APIs são enviadas. Embora exista `TasksStatsDummyLogger`, a referência pública do `FaceLandmarkerOptions.Builder` não documenta um ponto para injetar esse logger. Até comprovar um desligamento compatível com a política local do projeto, não adicionar MediaPipe Tasks nem declarar operação sem telemetria. Auditoria e critério de adoção: [MediaPipe Tasks privacy audit](evidence/mediapipe_tasks_privacy_audit_2026-12-06.md).
+
 ### Dependências diretas do Android
 
 | Artefato | Versão fixada | Licença declarada no POM |
