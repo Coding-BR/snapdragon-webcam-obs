@@ -10,8 +10,8 @@ android {
         applicationId = "com.codingbr.snapdragonweblab"
         minSdk = 28
         targetSdk = 35
-        versionCode = 31
-        versionName = "0.10.3"
+        versionCode = 32
+        versionName = "0.10.4"
         ndk {
             abiFilters += "arm64-v8a"
         }
@@ -26,6 +26,7 @@ android {
 
 dependencies {
     implementation("androidx.media3:media3-exoplayer:1.11.1")
+    implementation("androidx.media3:media3-exoplayer-rtsp:1.11.1")
     implementation("androidx.media3:media3-ui:1.11.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("io.github.thibaultbee.srtdroid:srtdroid-core:1.10.1")

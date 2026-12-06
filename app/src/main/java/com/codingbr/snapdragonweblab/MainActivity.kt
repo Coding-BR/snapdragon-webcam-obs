@@ -41,6 +41,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import com.codingbr.snapdragonweblab.diagnostics.RuntimeDiagnosticsSampler
 import com.codingbr.snapdragonweblab.transport.discovery.DiscoveredPc
@@ -275,7 +276,7 @@ class MainActivity : Activity() {
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     recordDebugSrtEvent("player_state value=$playbackState is_playing=${exoPlayer.isPlaying}")
                     status.text = when (playbackState) {
-                        Player.STATE_BUFFERING -> "Abrindo ou aguardando o fluxo SRT…"
+                        Player.STATE_BUFFERING -> "Abrindo ou aguardando o fluxo de vídeo…"
                         Player.STATE_READY -> if (exoPlayer.isPlaying) "Recebendo vídeo do PC" else "Conectado; aguardando reprodução"
                         Player.STATE_ENDED -> if (inputConnectionRequested) {
                             "Fluxo do PC encerrado · preparando reconexão"
@@ -321,7 +322,10 @@ class MainActivity : Activity() {
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
-                    recordDebugSrtEvent("player_error code=${error.errorCodeName} detail=${safeDiagnostic(error.message)}")
+                    recordDebugSrtEvent(
+                        "player_error code=${error.errorCodeName} detail=${safeDiagnostic(error.message)} " +
+                            "cause_chain=${diagnosticCauseChain(error)}"
+                    )
                     Log.e(TAG, "input_playback_error=${error.errorCodeName}", error)
                     if (inputConnectionRequested) {
                         videoWidth = 0
@@ -461,7 +465,7 @@ class MainActivity : Activity() {
                 outputEndpointField.setText(debugOutputEndpoint.orEmpty())
 
                 if (debugConnectEndpoint.isNullOrBlank()) {
-                    status.text = "O comando de depuração não informou o endereço SRT de entrada"
+                    status.text = "O comando de depuração não informou o endereço de entrada"
                 } else if (frameBridge.decoderSurface != null) {
                     connect()
                 }
@@ -510,8 +514,13 @@ class MainActivity : Activity() {
 
         val connectionCard = card()
         connectionCard.addView(label("TRANSPORTE PC ↔ TELEFONE", 11f, MUTED, bold = true), matchWrap())
+        connectionCard.addView(label(
+            "SRT é o padrão. RTSP/H.264 é experimental para comparação; a webcam permanece conectada somente ao PC.",
+            12f,
+            MUTED,
+        ), matchWrap().apply { topMargin = dp(6) })
         endpointField = EditText(this).apply {
-            hint = "srt://IP_PRIVADO_DO_PC:9998?mode=caller"
+            hint = "srt://IP_PRIVADO_DO_PC:9998?mode=caller ou rtsp://IP_PRIVADO_DO_PC:8554/stream"
             setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setTextColor(Color.WHITE)
@@ -839,12 +848,12 @@ class MainActivity : Activity() {
         val candidate = endpointField.text.toString().trim()
         val candidateUri = Uri.parse(candidate)
         val candidateHost = candidateUri.host?.lowercase().orEmpty()
-        if (candidateUri.scheme != "srt" || candidateUri.port !in 1..65535 || !isLocalHost(candidateHost)) {
-            status.text = "Informe um endereço SRT privado do PC ou do telefone"
+        if (candidateUri.scheme !in SUPPORTED_INPUT_SCHEMES || candidateUri.port !in 1..65535 || !isLocalHost(candidateHost)) {
+            status.text = "Informe um endereço SRT ou RTSP privado do PC"
             return
         }
         val candidateMode = candidateUri.getQueryParameter("mode")?.lowercase() ?: "caller"
-        if (candidateMode != "caller") {
+        if (candidateUri.scheme == "srt" && candidateMode != "caller") {
             status.text = "Use o PC como listener e o telefone como caller"
             return
         }
@@ -860,15 +869,15 @@ class MainActivity : Activity() {
             ?: endpointField.text.toString().trim()
         val uri = Uri.parse(raw)
         val host = uri.host?.lowercase().orEmpty()
-        if (uri.scheme != "srt" || uri.port !in 1..65535 || !isLocalHost(host)) {
-            status.text = "Informe um endereço SRT privado do PC ou do telefone"
+        if (uri.scheme !in SUPPORTED_INPUT_SCHEMES || uri.port !in 1..65535 || !isLocalHost(host)) {
+            status.text = "Informe um endereço SRT ou RTSP privado do PC"
             inputConnectionRequested = false
             activeInputEndpoint = null
             cancelInputReconnect()
             return
         }
         val mode = uri.getQueryParameter("mode")?.lowercase() ?: "caller"
-        if (mode != "caller") {
+        if (uri.scheme == "srt" && mode != "caller") {
             status.text = "Use o PC como listener e o telefone como caller"
             inputConnectionRequested = false
             activeInputEndpoint = null
@@ -897,22 +906,35 @@ class MainActivity : Activity() {
         nonMonotonicTimestampDrops = 0L
         renderTimingSummary = null
         frameBridge.resetFpsWindow()
-        inputSrtMetricsSummary = "Entrada SRT: coletando estatísticas"
-        metrics.text = "Android caller → PC listener $host:${uri.port} • aguardando MPEG-TS"
+        inputSrtMetricsSummary = if (uri.scheme == "srt") {
+            "Entrada SRT: coletando estatísticas"
+        } else {
+            "Entrada RTSP: métricas RTP não expostas pelo Media3"
+        }
+        metrics.text = "Entrada ${uri.scheme.orEmpty().uppercase(Locale.US)} do PC $host:${uri.port} • aguardando vídeo"
         try {
             activePlayer.stop()
             activePlayer.clearMediaItems()
             activePlayer.setVideoSurface(decoderSurface)
-            val source = ProgressiveMediaSource.Factory(SrtDataSource.Factory(applicationContext) { snapshot ->
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed && inputConnectionRequested && activeInputEndpoint == raw) {
-                        inputSrtMetricsSummary = snapshot.displayText()
-                        updateInputMetrics()
+            val mediaItem = MediaItem.fromUri(uri)
+            val source = when (uri.scheme) {
+                "srt" -> ProgressiveMediaSource.Factory(SrtDataSource.Factory(applicationContext) { snapshot ->
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed && inputConnectionRequested && activeInputEndpoint == raw) {
+                            inputSrtMetricsSummary = snapshot.displayText()
+                            updateInputMetrics()
+                        }
                     }
-                }
-            })
-                .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(0))
-                .createMediaSource(MediaItem.fromUri(uri))
+                })
+                    .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(0))
+                    .createMediaSource(mediaItem)
+                "rtsp" -> RtspMediaSource.Factory()
+                    .setForceUseRtpTcp(true)
+                    .setTimeoutMs(RTSP_RECEIVE_TIMEOUT_MS)
+                    .createMediaSource(mediaItem)
+                else -> throw IllegalArgumentException("Unsupported input transport")
+            }
+            recordDebugSrtEvent("input_transport=${uri.scheme} host=$host port=${uri.port}")
             activePlayer.setMediaSource(source)
             activePlayer.prepare()
             activePlayer.play()
@@ -988,7 +1010,13 @@ class MainActivity : Activity() {
         val sourceFps = inputNominalFrameRate?.toString() ?: "--"
         val outputFps = outputConfiguredFrameRate.takeIf { it > 0 }?.toString() ?: "--"
         val timing = renderTimingSummary ?: "Tempos de processamento EGL: aguardando quadros"
-        metrics.text = "Resolução recebida: $resolution\nFPS fonte: $sourceFps · decodificados EGL: $fps · saída configurada: $outputFps\nQuadros na ponte EGL: $inputFramesDecoded · prévia: $previewFramesSubmitted · encoder: $outputFramesSubmitted\nPTS repetidos/retrocedidos ignorados no encoder: $nonMonotonicTimestampDrops\n$inputSrtMetricsSummary\n$outputSrtMetricsSummary\nContadores de perda/retransmissão vêm do SRT; latência ponta a ponta ainda não medida.\n$timing\n$runtimeDiagnosticsSummary"
+        val inputScheme = activeInputEndpoint?.let { Uri.parse(it).scheme }
+        val inputCountersNote = if (inputScheme == "rtsp") {
+            "Entrada RTSP: contadores de perda/retransmissão RTP não expostos pelo Media3."
+        } else {
+            "Contadores de perda/retransmissão vêm do SRT; latência ponta a ponta precisa de medidor externo."
+        }
+        metrics.text = "Resolução recebida: $resolution\nFPS fonte: $sourceFps · decodificados EGL: $fps · saída configurada: $outputFps\nQuadros na ponte EGL: $inputFramesDecoded · prévia: $previewFramesSubmitted · encoder: $outputFramesSubmitted\nPTS repetidos/retrocedidos ignorados no encoder: $nonMonotonicTimestampDrops\n$inputSrtMetricsSummary\n$outputSrtMetricsSummary\n$inputCountersNote\n$timing\n$runtimeDiagnosticsSummary"
     }
 
     private fun resolveOutputFrameRate(): Int = inputNominalFrameRate
@@ -1112,6 +1140,17 @@ class MainActivity : Activity() {
         }
         .replace(Regex("\\s+"), " ")
         .take(240)
+
+    private fun diagnosticCauseChain(error: Throwable): String {
+        val causes = mutableListOf<String>()
+        var current: Throwable? = error
+        while (current != null && causes.size < 5) {
+            val message = safeDiagnostic(current.message).ifBlank { "no_message" }
+            causes += "${current.javaClass.simpleName}:$message"
+            current = current.cause
+        }
+        return causes.joinToString("<-" ).take(700)
+    }
 
     private fun maybeStartDebugOutput() {
         if (debugOutputAutoStarted || debugOutputEndpoint.isNullOrBlank()) return
@@ -1475,6 +1514,8 @@ class MainActivity : Activity() {
         private const val TAG = "SnapdragonWebcam"
         private const val MAX_DIAGNOSTICS_BYTES = 64 * 1024L
         private const val SRT_METRICS_SAMPLE_INTERVAL_MS = 1_000L
+        private const val RTSP_RECEIVE_TIMEOUT_MS = 4_000L
+        private val SUPPORTED_INPUT_SCHEMES = setOf("srt", "rtsp")
         private const val BRIGHTNESS_MAX_PROGRESS = 100
         private const val BRIGHTNESS_DEFAULT_PROGRESS = 50
         private const val CONTRAST_MAX_PROGRESS = 150

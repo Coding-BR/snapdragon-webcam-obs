@@ -11,6 +11,13 @@ param(
     [int]$DurationSeconds = 24,
     [ValidateRange(20, 5000)]
     [int]$LatencyMilliseconds = 30,
+    [ValidateSet('srt', 'rtsp')]
+    [string]$InputTransport = 'srt',
+    [ValidateRange(1, 65535)]
+    [int]$RtspPort = 8554,
+    [ValidateRange(1, 65535)]
+    [int]$RtspProxyPort = 8555,
+    [string]$MediaMtxPath,
     [string]$FfmpegPath
 )
 
@@ -109,6 +116,210 @@ function Stop-ProcessTree([System.Diagnostics.Process]$Process) {
     }
 }
 
+function Test-TcpPortAvailable([string]$Address, [int]$Port) {
+    $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Parse($Address), $Port)
+    try {
+        $listener.Start()
+        return $true
+    } catch {
+        return $false
+    } finally {
+        $listener.Stop()
+    }
+}
+
+function Wait-TcpListener([string]$Address, [int]$Port, [System.Diagnostics.Process]$Process) {
+    for ($attempt = 0; $attempt -lt 50; $attempt++) {
+        if ($Process.HasExited) { throw "MediaMTX exited during startup (exit $($Process.ExitCode))." }
+        $client = [System.Net.Sockets.TcpClient]::new()
+        try {
+            $connect = $client.ConnectAsync($Address, $Port)
+            if ($connect.Wait(200) -and $client.Connected) { return }
+        } catch {
+        } finally {
+            $client.Dispose()
+        }
+        Start-Sleep -Milliseconds 200
+    }
+    throw "MediaMTX did not open RTSP at ${Address}:$Port."
+}
+
+function Get-Sha256Hex([string]$Path) {
+    $algorithm = [System.Security.Cryptography.SHA256]::Create()
+    $stream = [System.IO.File]::OpenRead($Path)
+    try {
+        return [System.BitConverter]::ToString($algorithm.ComputeHash($stream)).Replace('-', '')
+    } finally {
+        $stream.Dispose()
+        $algorithm.Dispose()
+    }
+}
+
+function Start-RtspSdpNormalizationProxy([string]$BindAddress, [int]$ListenPort, [int]$UpstreamPort) {
+    if (-not ('SnapdragonRtsp.SdpNormalizationProxy' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+
+namespace SnapdragonRtsp {
+    public sealed class SdpNormalizationProxy : IDisposable {
+        private readonly TcpListener listener;
+        private readonly string upstreamAddress;
+        private readonly int upstreamPort;
+        private volatile bool stopping;
+
+        public SdpNormalizationProxy(string bindAddress, int listenPort, string upstreamAddress, int upstreamPort) {
+            listener = new TcpListener(IPAddress.Parse(bindAddress), listenPort);
+            this.upstreamAddress = upstreamAddress;
+            this.upstreamPort = upstreamPort;
+        }
+
+        public void Start() {
+            listener.Start(8);
+            Thread acceptThread = new Thread(AcceptLoop);
+            acceptThread.IsBackground = true;
+            acceptThread.Name = "snapdragon-rtsp-sdp-proxy";
+            acceptThread.Start();
+        }
+
+        private void AcceptLoop() {
+            while (!stopping) {
+                try {
+                    TcpClient downstream = listener.AcceptTcpClient();
+                    downstream.NoDelay = true;
+                    ThreadPool.QueueUserWorkItem(delegate(object state) { Handle((TcpClient)state); }, downstream);
+                } catch (SocketException) {
+                    if (!stopping) Thread.Sleep(50);
+                } catch (ObjectDisposedException) {
+                    return;
+                }
+            }
+        }
+
+        private void Handle(TcpClient downstream) {
+            TcpClient upstream = new TcpClient();
+            try {
+                upstream.NoDelay = true;
+                upstream.Connect(upstreamAddress, upstreamPort);
+                NetworkStream clientStream = downstream.GetStream();
+                NetworkStream serverStream = upstream.GetStream();
+                Thread requestThread = new Thread(delegate() {
+                    try { CopyRaw(clientStream, serverStream); } catch (IOException) { } catch (ObjectDisposedException) { }
+                });
+                requestThread.IsBackground = true;
+                requestThread.Start();
+                try { ForwardResponses(serverStream, clientStream); } catch (IOException) { } catch (ObjectDisposedException) { }
+            } catch (SocketException) {
+            } finally {
+                try { downstream.Close(); } catch { }
+                try { upstream.Close(); } catch { }
+            }
+        }
+
+        private static void CopyRaw(Stream source, Stream destination) {
+            byte[] buffer = new byte[16384];
+            int count;
+            while ((count = source.Read(buffer, 0, buffer.Length)) > 0) {
+                destination.Write(buffer, 0, count);
+                destination.Flush();
+            }
+        }
+
+        private static bool ReadExactly(Stream stream, byte[] buffer, int offset, int count) {
+            while (count > 0) {
+                int read = stream.Read(buffer, offset, count);
+                if (read <= 0) return false;
+                offset += read;
+                count -= read;
+            }
+            return true;
+        }
+
+        private static bool EndsWithHeaderTerminator(List<byte> bytes) {
+            int count = bytes.Count;
+            return count >= 4 && bytes[count - 4] == 13 && bytes[count - 3] == 10 &&
+                bytes[count - 2] == 13 && bytes[count - 1] == 10;
+        }
+
+        private static void ForwardResponses(Stream source, Stream destination) {
+            while (true) {
+                int first = source.ReadByte();
+                if (first < 0) return;
+                if (first == 36) {
+                    byte[] interleavedHeader = new byte[3];
+                    if (!ReadExactly(source, interleavedHeader, 0, interleavedHeader.Length)) return;
+                    int payloadLength = (interleavedHeader[1] << 8) | interleavedHeader[2];
+                    byte[] payload = new byte[payloadLength];
+                    if (!ReadExactly(source, payload, 0, payload.Length)) return;
+                    destination.WriteByte((byte)first);
+                    destination.Write(interleavedHeader, 0, interleavedHeader.Length);
+                    if (payload.Length > 0) destination.Write(payload, 0, payload.Length);
+                    destination.Flush();
+                    continue;
+                }
+
+                List<byte> headerBytes = new List<byte>(1024);
+                headerBytes.Add((byte)first);
+                while (!EndsWithHeaderTerminator(headerBytes)) {
+                    int next = source.ReadByte();
+                    if (next < 0) return;
+                    headerBytes.Add((byte)next);
+                    if (headerBytes.Count > 65536) throw new IOException("RTSP response header exceeded 64 KiB.");
+                }
+
+                string header = Encoding.ASCII.GetString(headerBytes.ToArray());
+                Match contentLengthMatch = Regex.Match(header, @"(?im)^Content-Length:[ \t]*(\d+)[ \t]*\r?$");
+                int bodyLength = contentLengthMatch.Success ? Int32.Parse(contentLengthMatch.Groups[1].Value) : 0;
+                if (bodyLength < 0 || bodyLength > 1048576) throw new IOException("RTSP response body size is invalid.");
+                byte[] bodyBytes = new byte[bodyLength];
+                if (!ReadExactly(source, bodyBytes, 0, bodyBytes.Length)) return;
+
+                if (Regex.IsMatch(header, @"(?im)^Content-Type:[ \t]*application/sdp(?:[ \t]*;[^\r\n]*)?[ \t]*\r?$")) {
+                    string sdp = Encoding.ASCII.GetString(bodyBytes);
+                    string[] sdpLines = sdp.Replace("\r\n", "\n").Replace("\r", "\n").Split(new char[] { '\n' });
+                    bool changed = false;
+                    for (int lineIndex = 0; lineIndex < sdpLines.Length; lineIndex++) {
+                        if (sdpLines[lineIndex].StartsWith("s=", StringComparison.Ordinal) &&
+                            String.IsNullOrWhiteSpace(sdpLines[lineIndex].Substring(2))) {
+                            sdpLines[lineIndex] = "s=SnapdragonWebcamLab";
+                            changed = true;
+                        }
+                    }
+                    string normalized = String.Join("\r\n", sdpLines);
+                    if (changed) {
+                        bodyBytes = Encoding.ASCII.GetBytes(normalized);
+                        header = new Regex(@"(?im)^Content-Length:[^\r\n]*").Replace(
+                            header, "Content-Length: " + bodyBytes.Length, 1);
+                    }
+                }
+
+                byte[] outputHeader = Encoding.ASCII.GetBytes(header);
+                destination.Write(outputHeader, 0, outputHeader.Length);
+                if (bodyBytes.Length > 0) destination.Write(bodyBytes, 0, bodyBytes.Length);
+                destination.Flush();
+            }
+        }
+
+        public void Dispose() {
+            stopping = true;
+            try { listener.Stop(); } catch { }
+        }
+    }
+}
+'@
+    }
+
+    $proxy = [SnapdragonRtsp.SdpNormalizationProxy]::new($BindAddress, $ListenPort, $BindAddress, $UpstreamPort)
+    $proxy.Start()
+    return $proxy
+}
+
 function Get-Percentile([double[]]$Values, [double]$Percentile) {
     if (-not $Values.Count) { return $null }
     $sorted = @($Values | Sort-Object)
@@ -187,18 +398,24 @@ $agentStdout = Join-Path $testDirectory 'agent.stdout.log'
 $agentStderr = Join-Path $testDirectory 'agent.stderr.log'
 $phoneLogPath = Join-Path $testDirectory 'phone.srt_diagnostics.log'
 $latencyMicroseconds = $LatencyMilliseconds * 1000
-$inputUrl = "srt://${PcAddress}:${InputPort}?mode=caller&latency=${latencyMicroseconds}&payload_size=1316&transtype=live&messageapi=1"
+$inputUrl = if ($InputTransport -eq 'srt') {
+    "srt://${PcAddress}:${InputPort}?mode=caller&latency=${latencyMicroseconds}&payload_size=1316&transtype=live&messageapi=1"
+} else {
+    "rtsp://${PcAddress}:${RtspProxyPort}/spike"
+}
 $outputUrl = "srt://${PcAddress}:${OutputPort}?mode=caller&latency=${latencyMicroseconds}&payload_size=1316&transtype=live&messageapi=1"
 $receiverUrl = "srt://${PcAddress}:${OutputPort}?mode=listener&latency=${latencyMicroseconds}&payload_size=1316&transtype=live&messageapi=1"
 $receiver = $null
 $agent = $null
+$mediaProcess = $null
+$sdpProxy = $null
 $frameReader = $null
 $activityStarted = $false
 $frameSamples = @()
 
 try {
     Write-Host "Synthetic-only latency measurement; no webcam, audio, screen capture, or media file. Logs: $testDirectory"
-    Write-Host "SRT latency configured per leg: ${LatencyMilliseconds} ms; target ${DurationSeconds} s."
+    Write-Host "Input transport: $InputTransport; SRT return latency: ${LatencyMilliseconds} ms; target ${DurationSeconds} s."
 
     $receiverInfo = [System.Diagnostics.ProcessStartInfo]::new()
     $receiverInfo.FileName = $FfmpegPath
@@ -225,17 +442,97 @@ try {
     if ($receiver.HasExited) { throw 'The local SRT return receiver exited before the test started.' }
 
     $agentScript = Join-Path $PSScriptRoot 'pc_agent.ps1'
-    $agentArguments = @(
-        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $agentScript,
-        '-Mode', 'synthetic', '-TransportMode', 'listener',
-        '-BindAddress', $PcAddress, '-Port', "$InputPort",
-        '-LatencyMilliseconds', "$LatencyMilliseconds",
-        '-RunDurationSeconds', "$($DurationSeconds + 60)", '-TraceFrames'
-    )
+    $agentArguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $agentScript, '-Mode', 'synthetic')
+    if ($InputTransport -eq 'srt') {
+        $agentArguments += @(
+            '-TransportMode', 'listener', '-BindAddress', $PcAddress, '-Port', "$InputPort",
+            '-LatencyMilliseconds', "$LatencyMilliseconds"
+        )
+    } else {
+        $mediaMtxVersion = '1.22.1'
+        $mediaMtxSha256 = '6E089BAB90E6BC95AC1493665935C27C6F0C317DF085785F14ED704C366B80A2'
+        $runtimeRoot = Join-Path $env:LOCALAPPDATA "SnapdragonWebcamLab\spikes\mediamtx-$mediaMtxVersion"
+        if (-not $MediaMtxPath) {
+            $bundleRoot = Join-Path $runtimeRoot 'bundle'
+            $zipName = "mediamtx_v${mediaMtxVersion}_windows_amd64.zip"
+            $zipPath = Join-Path $runtimeRoot $zipName
+            New-Item -ItemType Directory -Force -Path $runtimeRoot | Out-Null
+            if (-not (Test-Path -LiteralPath $zipPath -PathType Leaf)) {
+                Invoke-WebRequest -Uri "https://github.com/bluenviron/mediamtx/releases/download/v$mediaMtxVersion/$zipName" `
+                    -OutFile $zipPath -UseBasicParsing
+            }
+            $actualHash = (Get-Sha256Hex $zipPath).ToUpperInvariant()
+            if ($actualHash -ne $mediaMtxSha256) { throw "MediaMTX SHA-256 mismatch: $actualHash" }
+            $MediaMtxPath = Join-Path $bundleRoot 'mediamtx.exe'
+            if (-not (Test-Path -LiteralPath $MediaMtxPath -PathType Leaf)) {
+                New-Item -ItemType Directory -Force -Path $bundleRoot | Out-Null
+                Expand-Archive -LiteralPath $zipPath -DestinationPath $bundleRoot -Force
+            }
+        }
+        if (-not (Test-Path -LiteralPath $MediaMtxPath -PathType Leaf)) { throw "MediaMTX not found: $MediaMtxPath" }
+        if (-not (Test-TcpPortAvailable $PcAddress $RtspPort)) { throw "RTSP port ${PcAddress}:$RtspPort is already in use." }
+        if (-not (Test-TcpPortAvailable $PcAddress $RtspProxyPort)) { throw "RTSP proxy port ${PcAddress}:$RtspProxyPort is already in use." }
+
+        $mediaConfigPath = Join-Path $testDirectory 'mediamtx-rtsp.yml'
+        $mediaConfig = @"
+logLevel: debug
+logDestinations: [stdout]
+api: no
+metrics: no
+pprof: no
+playback: no
+rtsp: yes
+rtspAddress: ${PcAddress}:$RtspPort
+rtspTransports: [tcp]
+rtmp: no
+hls: no
+webrtc: no
+moq: no
+srt: yes
+srtAddress: 127.0.0.1:$InputPort
+srtMinLatency: ${LatencyMilliseconds}ms
+paths:
+  spike:
+    source: publisher
+    overridePublisher: yes
+"@
+        [System.IO.File]::WriteAllText($mediaConfigPath, $mediaConfig, [System.Text.UTF8Encoding]::new($false))
+        $validation = @(& $MediaMtxPath "--validate-conf=$mediaConfigPath" 2>&1 | ForEach-Object { $_.ToString() })
+        if ($LASTEXITCODE -ne 0) { throw "MediaMTX config rejected: $($validation -join ' ')" }
+        $mediaStdout = Join-Path $testDirectory 'mediamtx.stdout.log'
+        $mediaStderr = Join-Path $testDirectory 'mediamtx.stderr.log'
+        $mediaProcess = Start-Process -FilePath $MediaMtxPath -ArgumentList ('"' + $mediaConfigPath + '"') `
+            -WorkingDirectory $testDirectory -WindowStyle Hidden -PassThru `
+            -RedirectStandardOutput $mediaStdout -RedirectStandardError $mediaStderr
+        Wait-TcpListener $PcAddress $RtspPort $mediaProcess
+        $sdpProxy = Start-RtspSdpNormalizationProxy -BindAddress $PcAddress -ListenPort $RtspProxyPort -UpstreamPort $RtspPort
+        $agentArguments += @(
+            '-TransportMode', 'caller', '-SrtServerAddress', '127.0.0.1', '-Port', "$InputPort",
+            '-SrtStreamId', 'publish:spike', '-LatencyMilliseconds', "$LatencyMilliseconds",
+            '-ReconnectAttempts', '0', '-DisableDiscovery'
+        )
+        Write-Host "RTSP/RTP over TCP input: $inputUrl; local proxy only fills the empty SDP s= field and forwards media unchanged."
+    }
+    $agentArguments += @('-RunDurationSeconds', "$($DurationSeconds + 60)", '-TraceFrames')
     $agent = Start-Process -FilePath (Get-Command powershell.exe -ErrorAction Stop).Source `
         -ArgumentList $agentArguments -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput $agentStdout -RedirectStandardError $agentStderr
-    Start-Sleep -Milliseconds 700
+    if ($InputTransport -eq 'rtsp') {
+        $publisherDeadline = (Get-Date).AddSeconds(15)
+        $mediaStdout = Join-Path $testDirectory 'mediamtx.stdout.log'
+        while ((Get-Date) -lt $publisherDeadline) {
+            if ($agent.HasExited) { throw "Synthetic publisher exited before MediaMTX came online; inspect $agentStderr" }
+            if ((Test-Path -LiteralPath $mediaStdout) -and
+                (Get-Content -LiteralPath $mediaStdout -Raw) -match 'stream is available and online') { break }
+            Start-Sleep -Milliseconds 200
+        }
+        if ((Get-Content -LiteralPath $mediaStdout -Raw) -notmatch 'stream is available and online') {
+            throw 'Synthetic H.264 publisher did not become available in MediaMTX within 15 seconds.'
+        }
+        Write-Host 'MediaMTX reports that the synthetic H.264 path is online.'
+    } else {
+        Start-Sleep -Milliseconds 700
+    }
     $agent.Refresh()
     if ($agent.HasExited) { throw "Synthetic source exited early; inspect $agentStderr" }
 
@@ -355,7 +652,17 @@ try {
     }
 } finally {
     if ($activityStarted) { try { [void](Invoke-Adb @('shell', 'am', 'force-stop', $packageName)) } catch { } }
+    try {
+        $failurePhoneLog = Invoke-Adb @('shell', 'run-as', $packageName, 'cat', 'files/srt_diagnostics.log')
+        Set-Content -LiteralPath $phoneLogPath -Value $failurePhoneLog -Encoding UTF8
+    } catch { }
+    try {
+        $filteredAndroidLog = Invoke-Adb @('logcat', '-d', '-s', 'SnapdragonWebcam:E', 'ExoPlayerImplInternal:E', 'RtspMediaPeriod:E', 'RtspMediaSource:E', 'RtspClient:E')
+        Set-Content -LiteralPath (Join-Path $testDirectory 'android-media-errors.log') -Value $filteredAndroidLog -Encoding UTF8
+    } catch { }
     if ($agent -and -not $agent.HasExited) { Stop-ProcessTree $agent }
     if ($receiver -and -not $receiver.HasExited) { Stop-ProcessTree $receiver }
+    if ($sdpProxy) { $sdpProxy.Dispose() }
+    if ($mediaProcess -and -not $mediaProcess.HasExited) { Stop-ProcessTree $mediaProcess }
     if ($frameReader) { $frameReader.Stop() }
 }
