@@ -4,11 +4,11 @@ Projeto para usar a EMEET S600L ligada por USB ao PC, enviar o vídeo ao REDMAGI
 
 ## Estado
 
-O plano oficial com 87 tarefas marcáveis está em [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md); a arquitetura está em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). **8/87 tarefas** têm evidência suficiente para serem marcadas como concluídas.
+O plano oficial com 87 tarefas marcáveis está em [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md); a arquitetura está em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). **10/87 tarefas** têm evidência suficiente para serem marcadas como concluídas.
 
-O APK debug **0.9.3** (`versionCode=21`) está instalado no NX809J/API 36; SHA-256: `3A78E7A61E8B4FF6AFBA416CF257778BF0A206C35D8F29C475990F286643E321`. Duas sessões sintéticas de cerca de 18 s completaram o fluxo PC → telefone → PC: 541 e 540 quadros H.264 1280×720 recebidos, 542 amostras PTS monotônicas por sessão, zero descartes pelo filtro e nenhum aviso DTS no FFmpeg. Um ensaio integrado adicional confirmou o vídeo sintético do 0.9.3 numa fonte OBS em reprodução, com seis amostras diferentes de 1280×720 a ~30 FPS, sem gravar o vídeo. O aviso DTS registrado no 0.9.2 não se reproduziu, mas o filtro não foi acionado; ainda não se provou a causa dessa diferença. CPU, PSS, RAM disponível e estado térmico foram observados localmente; GPU/NPU não são lidos e PSS pode omitir alocações gráficas protegidas. Nenhuma webcam física ou áudio foram usados. Ainda faltam inspeção visual da prévia do telefone, recuperação após falha independente, latência ponta a ponta, rota de áudio e teste da EMEET S600L. O progresso continua **8/87 tarefas**, M1 **2/7**. Veja [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md).
+O APK debug **0.9.3** (`versionCode=21`) está instalado no NX809J/API 36; SHA-256: `3A78E7A61E8B4FF6AFBA416CF257778BF0A206C35D8F29C475990F286643E321`. Duas sessões sintéticas de cerca de 18 s completaram o fluxo PC → telefone → PC: 541 e 540 quadros H.264 1280×720 recebidos, 542 amostras PTS monotônicas por sessão, zero descartes pelo filtro e nenhum aviso DTS no FFmpeg. Um ensaio integrado adicional confirmou o vídeo sintético do 0.9.3 numa fonte OBS em reprodução, com seis amostras diferentes de 1280×720 a ~30 FPS, sem gravar o vídeo. A captura física inicial da EMEET S600L no PC sustentou 720p30, 1080p30 e 1080p60; 4K30 caiu para ~16 FPS e teve descartes na configuração FFmpeg testada. O round-trip dessa webcam pelo NX809J/OBS ainda não foi validado. O progresso é **10/87 tarefas**, M1 **2/7**. Veja [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md).
 
-O status detalhado é **8/87 tarefas concluídas**. Siga a ordem e marque cada critério somente com evidência no [plano oficial](docs/PROJECT_PLAN.md); consulte os [resultados de teste](docs/TEST_RESULTS.md).
+O status detalhado é **10/87 tarefas concluídas**. Siga a ordem e marque cada critério somente com evidência no [plano oficial](docs/PROJECT_PLAN.md); consulte os [resultados de teste](docs/TEST_RESULTS.md).
 
 ## Arquitetura-alvo
 
@@ -49,7 +49,7 @@ No campo de entrada do app use `srt://IP_PRIVADO_DO_PC:9998?mode=caller`. Para u
 
 O agente foi verificado no Windows PowerShell 5.1, incluído no Windows, e no PowerShell 7.
 
-O modo `synthetic` gera um padrão de teste 1280×720/30 com H.264 por MPEG-TS/SRT. Pare com `Ctrl+C` ou limite o ensaio com `-RunDurationSeconds 10`. `-Mode devices` mostra nomes e IDs locais calculados por hash do moniker, sem exibir o identificador bruto. Consulte formatos com `-Mode formats -DeviceId 'cam-…'`; inicie a câmera com `-Mode camera -DeviceId 'cam-…' -TransportMode listener -BindAddress 'IP_PRIVADO_DO_PC'`. Também é possível selecionar pelo nome se ele for único. A EMEET S600L ainda não está disponível, então captura, formatos e estabilidade física seguem sem validação.
+O modo `synthetic` gera um padrão de teste 1280×720/30 com H.264 por MPEG-TS/SRT. Pare com `Ctrl+C` ou limite o ensaio com `-RunDurationSeconds 10`. `-Mode devices` mostra nomes e IDs locais calculados por hash do moniker, sem exibir o identificador bruto. Consulte formatos com `-Mode formats -DeviceId 'cam-…'`; inicie a câmera com `-Mode camera -DeviceId 'cam-…' -TransportMode listener -BindAddress 'IP_PRIVADO_DO_PC'`. Também é possível selecionar pelo nome se ele for único. A S600L foi enumerada e capturada no PC; veja os modos medidos e limites em [evidência física](docs/evidence/s600l_pc_capture_probe_2026-12-06.md). A integração pelo telefone ainda está pendente.
 
 O FFmpeg precisa incluir SRT e `libx264` ou `h264_mf`. O modo `doctor` confere esses recursos; `devices` apenas enumera fontes. O agente não inclui nem redistribui FFmpeg. Se o Firewall bloquear a rede, o script informa o limite e não cria regras automaticamente.
 

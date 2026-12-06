@@ -127,8 +127,12 @@ if ($Mode -eq 'formats') {
         $formatLines = @($formatLines | ForEach-Object { $_.Replace($device.DeviceReference, $device.Id) })
     }
     $formatLines
-    if ($formatExit -ne 0 -or (($formatLines -join "`n") -match '(?i)error opening input|could not find output pin|could not enumerate')) {
+    $advertisedModeCount = @($formatLines | Where-Object { $_ -match '\b(?:vcodec|pixel_format)=' }).Count
+    if ($advertisedModeCount -eq 0 -or (($formatLines -join "`n") -match '(?i)could not find output pin|could not enumerate')) {
         throw 'FFmpeg could not query this DirectShow source. No camera stream was started.'
+    }
+    if ($formatExit -ne 0) {
+        Write-Host "FFmpeg listed $advertisedModeCount advertised modes; its nonzero exit is expected after DirectShow enumeration."
     }
     exit 0
 }
