@@ -199,7 +199,7 @@ class SrtDataSource(
     private companion object {
         const val TAG = "SrtDataSource"
         const val TS_PAYLOAD_SIZE = 1316
-        const val MAX_DIAGNOSTICS_BYTES = 64 * 1024L
+        const val MAX_DIAGNOSTICS_BYTES = 512 * 1024L
         const val METRICS_SAMPLE_INTERVAL_MS = 1_000L
         const val DEFAULT_SRT_LATENCY_MS = 30
         val DIAGNOSTIC_LOCK = Any()

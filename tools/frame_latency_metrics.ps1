@@ -385,6 +385,7 @@ function Write-AndroidPcClockCorrelation {
             NearbyAgeP50Ms = & $formatNumber $nearbyP50
             NearbyAgeP95Ms = & $formatNumber $nearbyP95
             PlayerBufferedDurationMs = if ($fieldValues.ContainsKey('player_buffered_duration_ms')) { $fieldValues['player_buffered_duration_ms'] } else { '' }
+            PlayerPlaybackSpeed = if ($fieldValues.ContainsKey('player_speed')) { $fieldValues['player_speed'] } else { '' }
             LoadControlBufferedMs = if ($fieldValues.ContainsKey('load_control_buffered_ms')) { $fieldValues['load_control_buffered_ms'] } else { '' }
             RttMs = if ($fieldValues.ContainsKey('rtt_ms')) { $fieldValues['rtt_ms'] } else { '' }
             RttVariationEwmaMs = if ($fieldValues.ContainsKey('rtt_variation_ewma_ms')) { $fieldValues['rtt_variation_ewma_ms'] } else { '' }
@@ -403,7 +404,7 @@ function Write-AndroidPcClockCorrelation {
     if ($rows.Count) {
         $rows | Export-Csv -NoTypeInformation -Delimiter ';' -Encoding UTF8 $CsvPath
     } else {
-        Set-Content -LiteralPath $CsvPath -Value 'Metric;AndroidEpochMs;AndroidElapsedRealtimeNs;PcElapsedSeconds;ClockUncertaintyMs;NearbyWindowSeconds;NearbyAgeSampleCount;NearbyAgeP50Ms;NearbyAgeP95Ms;PlayerBufferedDurationMs;LoadControlBufferedMs;RttMs;RttVariationEwmaMs;SocketBufferMs;RequestedSrtLatencyMs;NegotiatedReceiverLatencyMs;NegotiatedPeerLatencyMs;TsbpdDelayMs;LostPacketsTotal;RetransmittedPacketsTotal;DroppedPacketsTotal;RawFields' -Encoding UTF8
+        Set-Content -LiteralPath $CsvPath -Value 'Metric;AndroidEpochMs;AndroidElapsedRealtimeNs;PcElapsedSeconds;ClockUncertaintyMs;NearbyWindowSeconds;NearbyAgeSampleCount;NearbyAgeP50Ms;NearbyAgeP95Ms;PlayerBufferedDurationMs;PlayerPlaybackSpeed;LoadControlBufferedMs;RttMs;RttVariationEwmaMs;SocketBufferMs;RequestedSrtLatencyMs;NegotiatedReceiverLatencyMs;NegotiatedPeerLatencyMs;TsbpdDelayMs;LostPacketsTotal;RetransmittedPacketsTotal;DroppedPacketsTotal;RawFields' -Encoding UTF8
     }
 
     $uncertaintyBoundMs = [Math]::Max([double]$StartCalibration.UncertaintyMs, [double]$EndCalibration.UncertaintyMs) + 1.0

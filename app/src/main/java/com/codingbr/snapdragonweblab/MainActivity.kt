@@ -189,6 +189,7 @@ class MainActivity : Activity() {
                         playerBufferedDurationMs = activePlayer.totalBufferedDuration
                         recordDebugSrtEvent(
                             "player_buffered_duration_ms=$playerBufferedDurationMs " +
+                                "player_speed=${activePlayer.playbackParameters.speed} " +
                                 "load_control_buffered_ms=${lowLatencyLoadControl.lastObservedBufferUs / 1_000} " +
                                 "load_control_continue=${lowLatencyLoadControl.lastLoadingDecision} " +
                                 "state=${activePlayer.playbackState} " +
@@ -1535,7 +1536,7 @@ class MainActivity : Activity() {
         private const val DEFAULT_OUTPUT_FRAME_RATE = 30
         private const val MAX_OUTPUT_FRAME_RATE = 60
         private const val TAG = "SnapdragonWebcam"
-        private const val MAX_DIAGNOSTICS_BYTES = 64 * 1024L
+        private const val MAX_DIAGNOSTICS_BYTES = 512 * 1024L
         private const val SRT_METRICS_SAMPLE_INTERVAL_MS = 1_000L
         private const val RTSP_RECEIVE_TIMEOUT_MS = 4_000L
         private val SUPPORTED_INPUT_SCHEMES = setOf("srt", "rtsp")
