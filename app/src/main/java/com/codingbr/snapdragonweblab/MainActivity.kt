@@ -40,6 +40,8 @@ import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import com.codingbr.snapdragonweblab.diagnostics.RuntimeDiagnosticsSampler
+import com.codingbr.snapdragonweblab.transport.discovery.DiscoveredPc
+import com.codingbr.snapdragonweblab.transport.discovery.PcDiscoveryReceiver
 import com.codingbr.snapdragonweblab.transport.video.EglFrameBridge
 import com.codingbr.snapdragonweblab.transport.video.LowLatencyMediaCodecRenderersFactory
 import com.codingbr.snapdragonweblab.transport.video.FrameTimingSnapshot
@@ -122,6 +124,9 @@ class MainActivity : Activity() {
     private lateinit var contrastSeekBar: SeekBar
     private lateinit var saturationSeekBar: SeekBar
     private lateinit var gammaSeekBar: SeekBar
+    private lateinit var discoveryStatus: TextView
+    private lateinit var discoveryResults: LinearLayout
+    private lateinit var pcDiscoveryReceiver: PcDiscoveryReceiver
     private var currentImageProfile = ImageProfile.ORIGINAL
     private var currentImageAdjustments = ImageAdjustments.ORIGINAL
     private var updatingImageControls = false
@@ -323,6 +328,15 @@ class MainActivity : Activity() {
             })
         }
         setContentView(buildScreen())
+        pcDiscoveryReceiver = PcDiscoveryReceiver(
+            context = applicationContext,
+            onDevicesChanged = ::updateDiscoveredPcs,
+            onFailure = { detail ->
+                if (this::discoveryStatus.isInitialized) {
+                    discoveryStatus.text = "Busca local indisponível · $detail"
+                }
+            },
+        )
         val debugSrtLoopback = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
             intent.action == ACTION_DEBUG_SRT_LOOPBACK
         debugConnectEndpoint = if (
@@ -349,7 +363,18 @@ class MainActivity : Activity() {
         if (debugSrtLoopback) runSrtLoopbackProbe()
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (this::pcDiscoveryReceiver.isInitialized) pcDiscoveryReceiver.start()
+    }
+
+    override fun onStop() {
+        if (this::pcDiscoveryReceiver.isInitialized) pcDiscoveryReceiver.stop()
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        if (this::pcDiscoveryReceiver.isInitialized) pcDiscoveryReceiver.close()
         inputConnectionRequested = false
         runtimeDiagnosticsSampler.close()
         cancelInputReconnect()
@@ -464,6 +489,12 @@ class MainActivity : Activity() {
             setPadding(0, dp(12), 0, dp(8))
         }
         connectionCard.addView(status, matchWrap())
+        discoveryStatus = label("Buscando agente do PC na rede local…", 12f, MUTED).apply {
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        connectionCard.addView(discoveryStatus, matchWrap())
+        discoveryResults = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        connectionCard.addView(discoveryResults, matchWrap())
 
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -559,6 +590,40 @@ class MainActivity : Activity() {
             addView(content, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
     }
+
+    private fun updateDiscoveredPcs(devices: List<DiscoveredPc>) {
+        if (!this::discoveryStatus.isInitialized || !this::discoveryResults.isInitialized) return
+        discoveryResults.removeAllViews()
+        if (devices.isEmpty()) {
+            discoveryStatus.text = "Nenhum agente detectado · mantenha o agente PC ativo na mesma rede Wi‑Fi"
+            return
+        }
+
+        discoveryStatus.text = "${devices.size} agente(s) PC detectado(s) · conexão manual"
+        if (devices.size == 1 && endpointField.text.isNullOrBlank()) {
+            endpointField.setText(devices.single().inputEndpoint())
+            if (outputEndpointField.text.isNullOrBlank()) {
+                outputEndpointField.setText(devices.single().outputEndpoint())
+            }
+        }
+        devices.forEach { device ->
+            discoveryResults.addView(button(
+                "Usar PC ${device.address}:${device.srtPort} · ${device.width}×${device.height}@${device.fps}",
+            ) {
+                endpointField.setText(device.inputEndpoint())
+                if (outputEndpointField.text.isNullOrBlank()) {
+                    outputEndpointField.setText(device.outputEndpoint())
+                }
+                discoveryStatus.text = "Endereços preenchidos · toque Conectar para iniciar a sessão"
+            }, matchWrap().apply { topMargin = dp(4) })
+        }
+    }
+
+    private fun DiscoveredPc.inputEndpoint() =
+        "srt://$address:$srtPort?mode=caller&latency=${latencyMs * 1_000}&payload_size=1316&transtype=live&messageapi=1"
+
+    private fun DiscoveredPc.outputEndpoint() =
+        "srt://$address:9999?mode=caller&latency=30000&payload_size=1316&transtype=live&messageapi=1"
 
     private fun buildImageProcessingCard(): View {
         val processingCard = card()

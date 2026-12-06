@@ -25,6 +25,7 @@ param(
     [int]$RunDurationSeconds = 0,
     [ValidateRange(0, 5)]
     [int]$ReconnectAttempts = 5,
+    [switch]$DisableDiscovery,
     [switch]$TraceFrames
 )
 
@@ -247,6 +248,50 @@ if ($TransportMode -eq 'listener') {
 }
 Write-Host 'No audio e enviado ao telefone; mantenha o audio no PC/OBS conforme a arquitetura atual.'
 Write-Host 'Este agente nao altera o Firewall. Se a conexao for bloqueada, encerre e configure a regra local manualmente.'
+$discoveryJob = $null
+if (-not $DisableDiscovery -and $TransportMode -eq 'listener' -and $Mode -in @('synthetic', 'camera') -and $BindAddress -notlike '127.*') {
+    $discoveryJob = Start-Job -ArgumentList @($BindAddress, $Port, $LatencyMilliseconds, $Width, $Height, $Fps) -ScriptBlock {
+        param($SourceAddress, $SrtPort, $LatencyMs, $FrameWidth, $FrameHeight, $FrameRate)
+        $ErrorActionPreference = 'Stop'
+        $group = [System.Net.IPAddress]::Parse('239.255.42.99')
+        $target = [System.Net.IPEndPoint]::new($group, 39710)
+        $source = [System.Net.IPAddress]::Parse($SourceAddress)
+        $client = [System.Net.Sockets.UdpClient]::new([System.Net.IPEndPoint]::new($source, 0))
+        $client.MulticastLoopback = $false
+        $client.Ttl = 1
+        $announcement = @{
+            service = 'snapdragon-webcam-lab'
+            version = 1
+            role = 'pc'
+            srt_port = [int]$SrtPort
+            latency_ms = [int]$LatencyMs
+            width = [int]$FrameWidth
+            height = [int]$FrameHeight
+            fps = [int]$FrameRate
+        } | ConvertTo-Json -Compress
+        $payload = [System.Text.Encoding]::UTF8.GetBytes($announcement)
+        try {
+            while ($true) {
+                [void]$client.Send($payload, $payload.Length, $target)
+                Start-Sleep -Seconds 1
+            }
+        } finally {
+            $client.Dispose()
+        }
+    }
+    $discoveryStartupClock = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($discoveryJob.State -eq 'NotStarted' -and $discoveryStartupClock.Elapsed.TotalSeconds -lt 5) {
+        Start-Sleep -Milliseconds 100
+        $discoveryJob = Get-Job -Id $discoveryJob.Id
+    }
+    if ($discoveryJob.State -ne 'Running') {
+        $jobError = Receive-Job -Job $discoveryJob -Keep 2>&1 | Out-String
+        Stop-Job -Job $discoveryJob -ErrorAction SilentlyContinue
+        Remove-Job -Job $discoveryJob -Force -ErrorAction SilentlyContinue
+        throw "PC multicast discovery failed to start: $jobError"
+    }
+    Write-Host 'Descoberta local ativa: multicast UDP 239.255.42.99:39710; o app Android preenche os enderecos sem conectar automaticamente.'
+}
 $durationClock = [System.Diagnostics.Stopwatch]::StartNew()
 $retryDelaysSeconds = @(1, 2, 4, 8, 15)
 $retryIndex = 0
@@ -291,6 +336,10 @@ try {
         Start-Sleep -Seconds $delaySeconds
     }
 } finally {
+    if ($discoveryJob) {
+        Stop-Job -Job $discoveryJob -ErrorAction SilentlyContinue
+        Remove-Job -Job $discoveryJob -Force -ErrorAction SilentlyContinue
+    }
     $ErrorActionPreference = $previousErrorActionPreference
 }
 exit $finalExitCode
