@@ -57,7 +57,7 @@ O aplicativo Android declara `INTERNET`. Os scripts não criam nem alteram regra
 
 ### IA local e telemetria
 
-O `FaceLandmarker` do MediaPipe Tasks é candidato para landmarks e blendshapes, mas ainda não foi integrado. A política oficial informa que quadros são processados no dispositivo e não enviados ao Google, porém métricas de desempenho/uso das APIs são enviadas. Embora exista `TasksStatsDummyLogger`, a referência pública do `FaceLandmarkerOptions.Builder` não documenta um ponto para injetar esse logger. Até comprovar um desligamento compatível com a política local do projeto, não adicionar MediaPipe Tasks nem declarar operação sem telemetria. Auditoria e critério de adoção: [MediaPipe Tasks privacy audit](evidence/mediapipe_tasks_privacy_audit_2026-12-06.md).
+MediaPipe Tasks e ML Kit foram rejeitados para o modo estritamente local: seus termos dizem que o conteúdo da imagem é processado no dispositivo, mas também descrevem envio de métricas de desempenho/uso e contatos ocasionais a servidores; empacotar o modelo do ML Kit só remove o download inicial, não a telemetria. O candidato para protótipo é usar os modelos TFLite oficiais BlazeFace/FaceMesh diretamente com um runtime local, sem a camada Tasks. Os cartões oficiais dos modelos informam licença Apache 2.0; falta fixar os arquivos exatos e hashes, auditar o runtime/delegates, portar o pipeline e medir no NX809J antes de aprovar ou distribuir qualquer modelo. A execução deverá associar resultados ao timestamp do quadro e manter saída protegida/fail-closed quando a inferência estiver ausente ou vencida. [Auditoria de alternativas, fontes e próximos gates](evidence/offline_face_models_runtime_audit_2026-12-06.md).
 
 ### Dependências diretas do Android
 
