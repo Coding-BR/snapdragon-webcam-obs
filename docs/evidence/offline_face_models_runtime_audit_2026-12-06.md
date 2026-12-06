@@ -16,6 +16,23 @@
 | Modelos TFLite oficiais sem Tasks | Os cartões de modelo do [BlazeFace short-range](https://storage.googleapis.com/mediapipe-assets/MediaPipe%20BlazeFace%20Model%20Card%20%28Short%20Range%29.pdf) e [MediaPipe Face Mesh](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MediaPipe%20Face%20Mesh%20V2.pdf) indicam Apache 2.0. O pipeline upstream combina detector e landmark model e mantém a ROI entre quadros ([grafo de referência](https://github.com/google-ai-edge/mediapipe/blob/master/mediapipe/modules/face_landmark/face_landmark_front_side_model_gpu.pbtxt)). | Melhor candidato para um protótipo com intérprete TFLite/LiteRT direto e assets bundled. A licença do cartão não substitui a verificação dos arquivos exatos, do runtime/delegate e dos avisos incluídos. |
 | Repositório `face-ml` auditado antes | Código Apache-2.0, mas a origem/licença dos pesos não foi comprovada e os componentes estão antigos. | Não integrar; manter [auditoria preliminar](face_ml_candidate_audit_2026-12-06.md) como rejeição. |
 
+## Artefato oficial verificado
+
+Foi baixado para `%TEMP%` (fora do repositório e sem inclusão no APK) o bundle oficial [Face Landmarker float16/1](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task). O arquivo tem 3.758.596 bytes e SHA-256 `64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff`. A leitura do ZIP verificou estes membros:
+
+| Membro | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `face_detector.tflite` | 229.746 | `b4578f35940bf5a1a655214a1cce5cab13eba73c1297cd78e1a04c2380b0152f` |
+| `face_landmarks_detector.tflite` | 2.553.590 | `c7d54204ce0448474c7f3fa9af494787c0965cbdd6f20fc72867e43046bd43d5` |
+| `face_blendshapes.tflite` | 955.312 | `4f36dded049db18d76048567439b2a7f58f1daabc00d78bfe8f3ad396a2d2082` |
+| `geometry_pipeline_metadata_landmarks.binarypb` | 19.376 | `bdbcda96dfcb7da883da124aaa2c55dee49770d934f0fcc71747f8c21bdc75b4` |
+
+O SHA-256 identifica esse bundle exato, mas não prova por si só a licença de cada membro auxiliar; para o primeiro protótipo 2D, não depender da geometria 3D até fixar a proveniência/licença desse metadata. Os cartões oficiais declaram Apache 2.0 para os modelos documentados.
+
+## Runtime candidato
+
+A documentação oficial atual lista LiteRT Android 2.4.1 como versão mais recente (2026-11-25), recomenda `CompiledModel` para inferência acelerada CPU/GPU/NPU e classifica a API `Interpreter` como CPU. A leitura dos POMs diretamente do Google Maven confirmou Apache 2.0 para `com.google.ai.edge.litert:litert:2.4.1`, uma dependência em `litert-api:2.4.1` e que `litert-gpu:2.4.1` depende do artefato base. É candidato, ainda não dependência aprovada: antes de incluir, conferir dependências transitivas, ABI/16 KB, licença/NOTICE dos AARs e compatibilidade dos operadores dos modelos ([guia oficial Android](https://developers.google.com/edge/litert/android)). No NX809J, começar com CPU para referência e selecionar GPU somente se a execução reportar e confirmar o delegate real; não declarar NPU sem evidência.
+
 ## Limites técnicos
 
 O cartão Face Mesh descreve o caso frontal de selfie; posição, escala, rotação, oclusão, pouca luz e movimento podem degradar a previsão. Logo, um resultado de landmark não equivale a uma máscara segura. O modo protegido precisa bloquear a saída até receber landmarks válidos e recentes, tratar perda/ambiguidade de todos os rostos e cobrir a imagem inteira quando detector, tracker, compositor ou encoder falhar.
@@ -24,12 +41,12 @@ O app atual recebe quadros em `SurfaceTexture` e mantém o caminho de vídeo em 
 
 ## Próximos gates antes de aprovar
 
-1. Obter os arquivos de modelo de uma origem oficial, guardar URLs/versionamento, bytes, SHA-256, model cards e `NOTICE`; verificar os operadores e formas de tensor com um verificador local.
-2. Auditar runtime Android e dependências nativas, demonstrar ausência de clientes de telemetria/download e manter o processamento funcional offline.
+1. Persistir os quatro arquivos do bundle oficial com os hashes acima e acompanhar licença de cada membro e `NOTICE`; verificar operadores e formas de tensor com um verificador local.
+2. Auditar LiteRT Android 2.4.1, dependências nativas/ABI e ausência de tráfego de telemetria/download do runtime; manter o processamento funcional offline.
 3. Implementar prova isolada de detecção → landmarks com frames sintéticos e imagens de validação licenciadas, sem incorporar modelos faciais de origem incerta ao APK.
 4. Integrar processamento assíncrono com prazo máximo e associação ao PTS; manter fail-closed para saída protegida.
 5. Medir no NX809J e só então escolher CPU/GPU. A meta de streaming continua sendo avaliada em separado, pois o tempo de inferência não é a latência total.
 
 ## Resultado
 
-Auditoria documental concluída; nenhum SDK/modelo foi adicionado, nenhum rosto foi processado e nenhuma tarefa do checklist foi marcada. `FACE-01` permanece aberto, total **10/87**.
+Auditoria documental e hash do bundle concluídos; nenhum modelo foi guardado no repositório/APK, nenhum rosto foi processado e nenhuma tarefa do checklist foi marcada. Ainda falta verificar operadores/formas dos tensores, provenance do metadata auxiliar, runtime e desempenho no telefone. `FACE-01` permanece aberto, total **10/87**.
