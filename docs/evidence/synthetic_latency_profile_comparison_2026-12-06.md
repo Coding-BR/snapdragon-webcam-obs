@@ -6,7 +6,7 @@ O teste envia um padrão de vídeo gerado no PC por SRT ao NX809J e recebe o ret
 
 O ensaio não abriu webcam nem microfone, não capturou a tela do telefone e não gravou mídia. FFmpeg descartou o retorno depois de ler os marcadores. Os logs e amostras numéricas permaneceram em `%TEMP%`.
 
-## Comparação de janelas de 4 segundos
+## Comparação inicial (supersedida)
 
 Build instalado durante esta comparação: Android 0.9.6 (`versionCode=24`). Cada execução durou 24 s; um leitor em background começou antes da origem para registrar continuamente a chegada dos quadros ao PC. Os valores agregam as amostras de 4–20 s:
 
@@ -32,3 +32,13 @@ O decoder selecionado foi `c2.qti.avc.decoder`, acelerado por hardware. Ele não
 O APK medido é 0.9.6 (`versionCode=24`, SHA-256 `8AFFA39BCB803193B68CF948E1FBF8328C5483165D54EA17CF5F99BDA3A15B0D`), compilado, instalado e exercitado no NX809J/API 36. A medição não é da webcam física: a S600L foi validada separadamente no caminho PC → NX809J → FFmpeg e OBS.
 
 Nenhuma tarefa do plano foi marcada. Logs brutos ficaram em `%TEMP%` e não foram adicionados ao repositório.
+
+## Recalibração do receptor local — 2026-12-06
+
+A primeira versão do medidor deixava o FFmpeg receptor do retorno usar o buffering padrão. A estimativa anterior de aproximadamente 805 ms e a comparação entre perfis de 20/30/40/60 ms não são comparáveis ao atraso do pipeline sem corrigir esse receptor; não usar aquela tabela para escolher o perfil. O medidor agora passa `-fflags +nobuffer -flags low_delay` antes da entrada SRT e usa argumentos compatíveis com Windows PowerShell 5.1.
+
+Uma execução corrigida, com SRT a 30 ms por perna, durou 24 s e pareou 531 IDs consecutivos (185–715) entre a origem e o retorno. O retorno começou depois da fonte sintética e sustentou aproximadamente 30 FPS. Idade dos quadros: p50 **311,6 ms** / p95 **468,0 ms** incluindo o começo; nos 404 samples entre 4 e 20 s, p50 **307,5 ms** / p95 **330,1 ms**. O p50 por janela de 4 s foi 284,0 / 295,8 / 313,4 / 313,1 ms. Essa é uma estimativa PC-origem→PC-retorno que inclui as duas pernas SRT e o processamento Android; não inclui exposição da webcam, OBS ou painel/display.
+
+Diagnósticos dessa execução: `totalBufferedDuration` Android p50 121 ms / p95 528 ms; buffer observado pelo LoadControl p50 113 ms / p95 116 ms. O decoder permaneceu `c2.qti.avc.decoder` por hardware e não declara `FEATURE_LowLatency`. A execução usou um APK experimental 0.9.6 que solicitava `MediaFormat.KEY_LATENCY=0` ao encoder (SHA-256 `EF9A9748C538FE995B1E4BA0F9E740086BAB13F37BC7B55C55C89B2453D2314`); os logs confirmam a solicitação, mas não confirmam que o codec a aplicou. A alteração foi retirada do código enquanto aguarda A/B. A comparação A/B com a variante sem a dica ainda está pendente de uma execução com o telefone desbloqueado; não atribuir a diferença à dica.
+
+O ensaio sintético não usou webcam, microfone, captura de tela ou gravação de mídia. O CSV e os logs ficaram em `%TEMP%` e não foram adicionados ao repositório. Nenhuma tarefa do plano foi marcada.

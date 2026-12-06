@@ -115,6 +115,35 @@ function Get-Percentile([double[]]$Values, [double]$Percentile) {
     return [double]$sorted[$index]
 }
 
+function ConvertTo-WindowsCommandLineArgument([string]$Value) {
+    $builder = [System.Text.StringBuilder]::new()
+    [void]$builder.Append([char]34)
+    $backslashes = 0
+    foreach ($character in $Value.ToCharArray()) {
+        if ($character -eq [char]92) {
+            $backslashes++
+            continue
+        }
+        if ($character -eq [char]34) {
+            for ($index = 0; $index -lt (2 * $backslashes + 1); $index++) {
+                [void]$builder.Append([char]92)
+            }
+            [void]$builder.Append([char]34)
+        } else {
+            for ($index = 0; $index -lt $backslashes; $index++) {
+                [void]$builder.Append([char]92)
+            }
+            [void]$builder.Append($character)
+        }
+        $backslashes = 0
+    }
+    for ($index = 0; $index -lt (2 * $backslashes); $index++) {
+        [void]$builder.Append([char]92)
+    }
+    [void]$builder.Append([char]34)
+    return $builder.ToString()
+}
+
 $parsedAddress = $null
 if (-not [System.Net.IPAddress]::TryParse($PcAddress, [ref]$parsedAddress) -or
     $parsedAddress.AddressFamily -ne [System.Net.Sockets.AddressFamily]::InterNetwork) {
@@ -176,12 +205,15 @@ try {
     $receiverInfo.CreateNoWindow = $true
     $receiverInfo.RedirectStandardOutput = $true
     $receiverInfo.RedirectStandardError = $true
-    foreach ($argument in @(
-        '-hide_banner', '-nostats', '-loglevel', 'info',
+    $receiverArguments = @(
+        '-hide_banner', '-nostats', '-loglevel', 'info', '-fflags', '+nobuffer', '-flags', 'low_delay',
         '-i', $receiverUrl,
         '-vf', 'crop=264:32:32:96,format=gray',
         '-an', '-fps_mode', 'passthrough', '-pix_fmt', 'gray', '-f', 'rawvideo', 'pipe:1'
-    )) { $receiverInfo.ArgumentList.Add($argument) }
+    )
+    $receiverInfo.Arguments = ($receiverArguments | ForEach-Object {
+        ConvertTo-WindowsCommandLineArgument ([string]$_)
+    }) -join ' '
     $receiver = [System.Diagnostics.Process]::new()
     $receiver.StartInfo = $receiverInfo
     if (-not $receiver.Start()) { throw 'Could not start the local SRT return receiver.' }

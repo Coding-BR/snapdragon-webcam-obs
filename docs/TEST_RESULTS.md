@@ -337,11 +337,21 @@ Detalhes sanitizados: [evidência de baixa latência e orientação](evidence/s6
 
 ## Comparação de atraso sintético e perfil padrão — 2026-12-06
 
+> **Atualização:** a comparação abaixo foi supersedida em 2026-12-06. Foi encontrado buffering no receptor FFmpeg e os números dela não representam a medição corrigida; veja a seção de recalibração no final deste arquivo.
+
 - **Método** — Padrão sintético PC → NX809J → PC, ID binário de quadro e relógio monotônico comum no PC. Um leitor contínuo amostrou a saída em memória antes da origem começar. A idade cobre as duas pernas SRT e o processamento Android, não a exposição da webcam, OBS ou display. Sem webcam, áudio, captura de tela ou arquivo de mídia.
 - **Perfis, versão 0.9.6** — Cada execução durou 24 s e foi comparada na janela 4–20 s: SRT 20 ms por perna p50 863,5/p95 894,3 ms; 30 ms 805,3/851,8 ms; 40 ms 876,9/889,9 ms; 60 ms 915,2/931,7 ms. O perfil padrão de 30 ms foi o mais rápido; os quatro não mostraram erro fatal ou esgotamento de reconexões.
 - **Fila e início** — No perfil de 30 ms, `totalBufferedDuration` p50 133/p95 414 ms; LoadControl p50 112/p95 118 ms. Catch-up passou por 1,10× e 1,00×. O intervalo 0–4 s teve p50 1.435 ms/p95 4.644 ms com rajada de quadros antigos; o início ainda precisa de trabalho. O decoder `c2.qti.avc.decoder` é hardware, mas não anuncia `FEATURE_LowLatency`, portanto `KEY_LOW_LATENCY` não foi forçado.
 - **Build** — Android 0.9.6 (`versionCode=24`, SHA-256 `8AFFA39BCB803193B68CF948E1FBF8328C5483165D54EA17CF5F99BDA3A15B0D`), compilado, instalado e medido.
 - **Progresso** — Nenhuma tarefa foi marcada; total **10/87**. Evidência: [comparação sintética](evidence/synthetic_latency_profile_comparison_2026-12-06.md). Logs brutos ficaram em `%TEMP%`.
+
+## Recalibração do medidor sintético de latência — 2026-12-06
+
+- **Correção do harness** — O receptor FFmpeg local passou a usar `-fflags +nobuffer -flags low_delay`; o script também monta argumentos compatíveis com Windows PowerShell 5.1. A fonte e o pipeline Android não foram alterados nesta calibração.
+- **Resultado único a 30 ms por perna** — 531 IDs de quadro consecutivos pareados entre origem e retorno, com aproximadamente 30 FPS. Idade completa p50 311,6 ms/p95 468,0 ms; janela estável de 4–20 s: 404 amostras, p50 307,5 ms/p95 330,1 ms. P50 por janelas 4–8/8–12/12–16/16–20 s: 284,0/295,8/313,4/313,1 ms.
+- **Diagnósticos Android** — Buffer do player p50 121/p95 528 ms; buffer LoadControl p50 113/p95 116 ms. O decoder QTI não anuncia suporte a `FEATURE_LowLatency`. A variante medida solicitou `MediaFormat.KEY_LATENCY=0` no encoder, sem confirmação do codec. O A/B com a build sem essa dica ainda aguarda o telefone desbloqueado; não atribuir o resultado à opção nem alterar o perfil padrão com uma só execução.
+- **Limites** — Medição PC→PC inclui as duas pernas SRT e processamento Android; não mede exposição da webcam, OBS ou display. Sem webcam, microfone, captura de tela ou gravação de mídia. Logs locais ficaram em `%TEMP%`.
+- **Progresso** — Nenhuma tarefa foi marcada; total permanece **10/87**. Evidência: [recalibração e limites](evidence/synthetic_latency_profile_comparison_2026-12-06.md).
 
 ## Round-trip físico da S600L no Android 0.9.6 e OBS — 2026-12-06
 
