@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
     [string]$PcAddress,
@@ -230,7 +230,7 @@ try {
         '-Mode', 'synthetic', '-TransportMode', 'listener',
         '-BindAddress', $PcAddress, '-Port', "$InputPort",
         '-LatencyMilliseconds', "$LatencyMilliseconds",
-        '-RunDurationSeconds', "$DurationSeconds", '-TraceFrames'
+        '-RunDurationSeconds', "$($DurationSeconds + 60)", '-TraceFrames'
     )
     $agent = Start-Process -FilePath (Get-Command powershell.exe -ErrorAction Stop).Source `
         -ArgumentList $agentArguments -WindowStyle Hidden -PassThru `
@@ -242,13 +242,25 @@ try {
     $remoteCommand = "am start -n $activityName -a $debugAction --es $inputExtra '$inputUrl' --es $outputExtra '$outputUrl'"
     [void](Invoke-Adb @('shell', $remoteCommand))
     $activityStarted = $true
-    $clock = [System.Diagnostics.Stopwatch]::StartNew()
-    while (-not $receiver.HasExited -and $clock.Elapsed.TotalSeconds -lt ($DurationSeconds + 2)) {
+    $launchClock = [System.Diagnostics.Stopwatch]::StartNew()
+    $firstReturnSeen = $false
+    while (-not $receiver.HasExited -and $launchClock.Elapsed.TotalSeconds -lt 20) {
+        if (@($frameReader.GetSamples()).Count -gt 0) {
+            $firstReturnSeen = $true
+            break
+        }
+        Start-Sleep -Milliseconds 100
+        $receiver.Refresh()
+    }
+    if (-not $firstReturnSeen) { throw 'Android did not return a video frame to the PC within 20 seconds.' }
+    Write-Host ("First returned frame arrived {0:F1}s after app launch; starting the {1}-second measurement window." -f $launchClock.Elapsed.TotalSeconds, $DurationSeconds)
+    $measurementClock = [System.Diagnostics.Stopwatch]::StartNew()
+    while (-not $receiver.HasExited -and $measurementClock.Elapsed.TotalSeconds -lt $DurationSeconds) {
         Start-Sleep -Milliseconds 100
         $receiver.Refresh()
     }
     if (-not $receiver.HasExited) {
-        Write-Host "Measurement window ended with the SRT listener still open; stopping only the local receiver after $($DurationSeconds + 2) seconds."
+        Write-Host "Measurement window ended with the SRT listener still open; stopping only the local receiver after $DurationSeconds seconds."
         Stop-ProcessTree $receiver
     }
     $frameReader.Stop()
@@ -292,6 +304,8 @@ try {
         $playerBuffers.Add([int]$match.Groups[1].Value)
         $loadControlBuffers.Add([int]$match.Groups[2].Value)
     }
+    $srtDiagnosticSamples = @(Get-SrtDiagnosticSamples -DiagnosticLog $phoneLog)
+    Write-SrtDiagnosticSummary -Samples $srtDiagnosticSamples -CsvPath (Join-Path $testDirectory 'srt_link_samples.csv')
     Write-Host "Returned marker frames sampled in memory: $($frameSamples.Count)"
     Write-Host "Unique frame IDs paired source → return: $($seenFrames.Count)"
     if ($latencySamplesMs.Count) {

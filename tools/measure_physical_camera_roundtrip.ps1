@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
     [string]$PcAddress,
@@ -123,6 +123,35 @@ function Stop-ProcessTree([System.Diagnostics.Process]$Process) {
     }
 }
 
+function ConvertTo-WindowsCommandLineArgument([string]$Value) {
+    $builder = [System.Text.StringBuilder]::new()
+    [void]$builder.Append([char]34)
+    $backslashes = 0
+    foreach ($character in $Value.ToCharArray()) {
+        if ($character -eq [char]92) {
+            $backslashes++
+            continue
+        }
+        if ($character -eq [char]34) {
+            for ($index = 0; $index -lt (2 * $backslashes + 1); $index++) {
+                [void]$builder.Append([char]92)
+            }
+            [void]$builder.Append([char]34)
+        } else {
+            for ($index = 0; $index -lt $backslashes; $index++) {
+                [void]$builder.Append([char]92)
+            }
+            [void]$builder.Append($character)
+        }
+        $backslashes = 0
+    }
+    for ($index = 0; $index -lt (2 * $backslashes); $index++) {
+        [void]$builder.Append([char]92)
+    }
+    [void]$builder.Append([char]34)
+    return $builder.ToString()
+}
+
 function Get-Percentile([double[]]$Values, [double]$Percentile) {
     if (-not $Values.Count) { return $null }
     $sorted = @($Values | Sort-Object)
@@ -221,11 +250,14 @@ try {
     $receiverInfo.CreateNoWindow = $true
     $receiverInfo.RedirectStandardOutput = $true
     $receiverInfo.RedirectStandardError = $true
-    foreach ($argument in @(
+    $receiverArguments = @(
         '-hide_banner', '-nostats', '-loglevel', 'info', '-fflags', '+nobuffer', '-flags', 'low_delay', '-i', $receiverUrl,
         '-map', '0:v:0', '-vf', 'crop=264:32:32:96,format=gray,showinfo',
         '-an', '-fps_mode', 'passthrough', '-pix_fmt', 'gray', '-f', 'rawvideo', 'pipe:1'
-    )) { $receiverInfo.ArgumentList.Add($argument) }
+    )
+    $receiverInfo.Arguments = ($receiverArguments | ForEach-Object {
+        ConvertTo-WindowsCommandLineArgument ([string]$_)
+    }) -join ' '
     $receiver = [System.Diagnostics.Process]::new()
     $receiver.StartInfo = $receiverInfo
     if (-not $receiver.Start()) { throw 'Could not start the local SRT return receiver.' }
@@ -358,10 +390,12 @@ try {
         $playerBuffers.Add([double]$match.Groups[1].Value)
         $loadControlBuffers.Add([double]$match.Groups[2].Value)
     }
+    $srtDiagnosticSamples = @(Get-SrtDiagnosticSamples -DiagnosticLog $phoneLog)
 
     Write-Host "Android input decoded at ${Width}x${Height}: $phoneHasInputResolution"
     Write-Host "Phone output opened/streaming: $phoneOutputOpen/$phoneOutputStreaming"
     Write-Host "Phone encoder progress samples: $($phoneEncoderFrames.Count)"
+    Write-SrtDiagnosticSummary -Samples $srtDiagnosticSamples -CsvPath (Join-Path $testDirectory 'srt_link_samples.csv')
     Write-Host ("First returned frame after app launch: {0:F1}s" -f $startupToFirstReturnSeconds)
     Write-Host "Return marker frames sampled in memory: $($frameSamples.Count)"
     Write-Host "Unique source/return marker IDs paired: $($seenFrames.Count)"
