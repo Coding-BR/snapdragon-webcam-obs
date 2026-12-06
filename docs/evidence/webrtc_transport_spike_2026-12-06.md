@@ -28,3 +28,23 @@ Manter SRT/MPEG-TS como referência. Não adicionar a dependência WebRTC ao APK
 Criar uma prova isolada, sem alterar o caminho SRT de produção: emissor sintético WebRTC no PC; sinalização local SDP/ICE e candidatos ICE host-only na LAN, sem servidores STUN/TURN externos; recepção no NX809J com contagem do tipo de `VideoFrame.Buffer` e cópias/conversões; composição EGL e retorno ao mesmo receptor/relógio do ensaio SRT. Comparar, sob a mesma resolução/FPS e condições de Wi‑Fi, p50/p95 de idade dos quadros, p50/p95 de variação interquadros, RTT/perdas, FPS, CPU/memória/temperatura, primeiro quadro e recuperação após interrupção. Auditar tamanho do APK e avisos de licença antes de manter qualquer dependência.
 
 Nenhum teste no telefone foi executado neste estudo. Nenhuma caixa do checklist foi marcada.
+
+## Auditoria da timeline SRT e ponte MediaMTX — 2026-12-06
+
+### Limite confirmado no Media3 fixado pelo app
+
+O app usa `androidx.media3:media3-exoplayer:1.11.1`. A implementação dessa versão de `ProgressiveMediaSource` cria `SinglePeriodTimeline` com `isDynamic=false`, inclusive quando o extrator identifica o fluxo como live. Isso corresponde ao runtime registrado: `live=true`, `dynamic=false`, `live_offset_ms` indisponível. A documentação Android diz que streams progressivos não têm uma janela live e só podem ser reproduzidos numa posição. Portanto, definir apenas `MediaItem.LiveConfiguration` não oferece uma borda móvel para o player alcançar nem corrige o atraso acumulado dessa fonte.
+
+Fontes: [código `ProgressiveMediaSource` 1.11.1](https://github.com/androidx/media/blob/1.11.1/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/source/ProgressiveMediaSource.java) e [documentação de live streaming do Media3](https://developer.android.com/media/media3/exoplayer/live-streaming).
+
+### Candidata de prova PC→NX809J
+
+O MediaMTX fornece uma ponte local já capaz de receber H.264 por SRT e servir o mesmo fluxo por WebRTC/WHEP. O projeto declara licença MIT para o código principal e publica binário independente para Windows. Isso permite uma comparação sem adicionar sinalização WebRTC própria ao agente: PC/FFmpeg publica SRT no MediaMTX em loopback; o NX809J lê o caminho WHEP pela LAN; o Android decodifica e entrega os quadros à composição EGL; a volta Android→PC/OBS continua no StreamPack/SRT existente. Os documentos oficiais listam H.264 para os dois caminhos e definem as URLs de publicação SRT e leitura WHEP.
+
+Fontes: [publicação SRT](https://mediamtx.org/docs/publish/srt-clients), [leitura WebRTC/WHEP](https://mediamtx.org/docs/read/webrtc), [suporte a protocolos](https://mediamtx.org/docs/features/publish-and-read) e [licença](https://mediamtx.org/docs/misc/license).
+
+Este desenho ainda é candidato, não uma decisão de produção. Ele acrescenta um processo local no PC e requer `streamid` de publicação no emissor SRT, sinalização WHEP e ICE no app Android, além de compatibilidade entre os buffers WebRTC e o EGL existente. O benchmark deve comparar a mesma fonte, resolução, FPS, encoder, Wi‑Fi e retorno OBS contra o SRT atual; medir primeiro quadro, idade p50/p95, variação de idade/cadência, perdas, FPS, cópias/conversões, CPU/memória/temperatura e retomada. WebRTC só substitui a entrada SRT se passar por esses critérios no NX809J e mantiver o fluxo de saída funcional.
+
+O projeto já implementa descoberta própria por UDP multicast (`239.255.42.99:39710`). LocalSend continua apenas como referência para descoberta: a API REST de transferência de arquivos não participa desse ensaio de mídia.
+
+**Resultado desta auditoria:** nenhuma implementação WebRTC foi adicionada; SRT segue no caminho de produção, `SPIKE-02` permanece aberto e nenhuma tarefa foi marcada. O telefone não estava disponível para uma sessão dinâmica durante esta auditoria.
