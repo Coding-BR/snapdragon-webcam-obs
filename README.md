@@ -14,6 +14,8 @@ A S600L completou round-trip físico PC → NX809J → OBS em 720p30 nas versõe
 
 No PC atual, um ensaio local de captura/codificação S600L 1080p60 comparou x264, AMD AMF e Media Foundation, descartando a saída. AMF processou 60 FPS com menos CPU e memória que x264. Também passou um loopback SRT sintético PC→PC, que decodificou 298/299 quadros. Isso não prova menor latência, qualidade visual equivalente nem o caminho Android/OBS; o agente mantém `auto`/x264 como padrão até essa comparação. Veja [medição dos encoders](docs/evidence/s600l_encoder_benchmark_2026-12-06.md).
 
+Há uma prova isolada da ponte SRT→MediaMTX→WHEP em [tools/mediamtx_whep_spike.ps1](tools/mediamtx_whep_spike.ps1). Execute `.\tools\mediamtx_whep_spike.ps1 -RunDurationSeconds 60`; o script baixa MediaMTX v1.22.1, verifica o SHA-256 e publica uma fonte sintética em loopback. Com `-PcAddress <IPv4 privado do PC>`, o endpoint WHEP fica acessível na LAN; a S600L continua ligada somente ao PC e pode ser selecionada com `-CameraDeviceId`. A prova confirmou o recebimento WebRTC no navegador do PC, mas não no Android; o app ainda não tem entrada WHEP integrada e não há medição de latência nessa rota. Veja [resultados e limites](docs/evidence/webrtc_transport_spike_2026-12-06.md).
+
 O status rastreável permanece **10/87 tarefas concluídas**. Siga a ordem e marque cada critério somente com evidência no [plano oficial](docs/PROJECT_PLAN.md); consulte os [resultados de teste](docs/TEST_RESULTS.md).
 
 ## Arquitetura-alvo

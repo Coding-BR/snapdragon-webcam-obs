@@ -505,3 +505,12 @@ Detalhes sanitizados: [evidência de baixa latência e orientação](evidence/s6
 - **Limites** — O ensaio é local PC→PC e sintético; não inclui câmera, Wi‑Fi, telefone, compositor Android ou OBS. A variante do receptor com `+nobuffer` usada numa primeira tentativa ignorou o começo do TS e decodificou somente 118 quadros; ela foi descartada para esta validação. Nenhum arquivo de mídia foi salvo.
 - **Evidência** — [método e resultados dos encoders](evidence/s600l_encoder_benchmark_2026-12-06.md).
 - **Progresso** — Nenhuma caixa foi marcada; total permanece **10/87**.
+
+## Spike MediaMTX SRT→WHEP em loopback — 2026-12-06
+
+- **Ferramenta** — `tools/mediamtx_whep_spike.ps1`; MediaMTX v1.22.1 Windows AMD64. O script validou SHA-256 `6E089BAB90E6BC95AC1493665935C27C6F0C317DF085785F14ED704C366B80A2` e a configuração do servidor antes de iniciar. SRT e WebRTC/ICE ficaram restritos a loopback; MoQ e serviços não usados foram desativados. Nenhuma regra de Firewall foi criada.
+- **Procedimento** — Fonte sintética 1280×720@30, FFmpeg/libx264, SRT MPEG-TS em `streamid=publish:spike`, 30 ms solicitados, 60 s. Leitor WebRTC da página MediaMTX no navegador do mesmo PC acessou WHEP.
+- **Resultado** — O agente publicou 1.799 quadros em 60 s (~30 FPS); MediaMTX registrou a trilha H.264 online e a sessão WebRTC estabelecida por ICE UDP em loopback. O navegador apresentou 1280×720; antes do encerramento da sessão, `getVideoPlaybackQuality()` reportou 1.379 quadros apresentados, 1 descartado e 0 corrompidos. O navegador tentou ler antes de o publicador estar pronto; conectou após a trilha aparecer.
+- **Limites** — Loopback e navegador no PC; não mede Wi‑Fi, telefone, EGL, idade/latência, retorno OBS, encode Android ou câmera física. A evidência só valida a ponte de transporte no PC. Nenhum arquivo de mídia foi gravado. `SPIKE-02` permanece aberto.
+- **Evidência** — [auditoria e execução MediaMTX/WHEP](evidence/webrtc_transport_spike_2026-12-06.md).
+- **Progresso** — Nenhuma caixa foi marcada; total permanece **10/87**.

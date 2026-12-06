@@ -5,7 +5,10 @@ param(
     [ValidateSet('listener', 'caller')]
     [string]$TransportMode = 'listener',
     [string]$FfmpegPath,
+    [Alias('SrtServerAddress')]
     [string]$PhoneAddress,
+    [ValidatePattern('^publish:[A-Za-z0-9_-]+$')]
+    [string]$SrtStreamId,
     [string]$BindAddress,
     [ValidateRange(1, 65535)]
     [int]$Port = 9998,
@@ -267,9 +270,14 @@ if ($TransportMode -eq 'listener') {
     Write-Host "Listener SRT PC ${BindAddress}:${Port}; o telefone deve conectar como caller."
     Write-Host "No app Android: srt://${BindAddress}:${Port}?mode=caller&latency=${latencyMicroseconds}&payload_size=1316&transtype=live&messageapi=1"
 } else {
-    $endpoint = "srt://${PhoneAddress}:${Port}?mode=caller&latency=${latencyMicroseconds}&payload_size=1316&transtype=live&messageapi=1"
+    $streamIdQuery = if ($SrtStreamId) { "&streamid=$SrtStreamId" } else { '' }
+    $endpoint = "srt://${PhoneAddress}:${Port}?mode=caller&latency=${latencyMicroseconds}&payload_size=1316&transtype=live&messageapi=1$streamIdQuery"
     $arguments += $endpoint
-    Write-Host "Enviando MPEG-TS/H.264 por SRT para ${PhoneAddress}:${Port} usando $videoEncoder; latencia SRT ${LatencyMilliseconds} ms."
+    if ($SrtStreamId) {
+        Write-Host "Publicando MPEG-TS/H.264 em $PhoneAddress`:$Port com streamid $SrtStreamId usando $videoEncoder; latencia SRT ${LatencyMilliseconds} ms."
+    } else {
+        Write-Host "Enviando MPEG-TS/H.264 por SRT para ${PhoneAddress}:${Port} usando $videoEncoder; latencia SRT ${LatencyMilliseconds} ms."
+    }
 }
 Write-Host 'No audio e enviado ao telefone; mantenha o audio no PC/OBS conforme a arquitetura atual.'
 Write-Host 'Este agente nao altera o Firewall. Se a conexao for bloqueada, encerre e configure a regra local manualmente.'

@@ -45,6 +45,14 @@ Fontes: [publicação SRT](https://mediamtx.org/docs/publish/srt-clients), [leit
 
 Este desenho ainda é candidato, não uma decisão de produção. Ele acrescenta um processo local no PC e requer `streamid` de publicação no emissor SRT, sinalização WHEP e ICE no app Android, além de compatibilidade entre os buffers WebRTC e o EGL existente. O benchmark deve comparar a mesma fonte, resolução, FPS, encoder, Wi‑Fi e retorno OBS contra o SRT atual; medir primeiro quadro, idade p50/p95, variação de idade/cadência, perdas, FPS, cópias/conversões, CPU/memória/temperatura e retomada. WebRTC só substitui a entrada SRT se passar por esses critérios no NX809J e mantiver o fluxo de saída funcional.
 
+### Execução local PC→MediaMTX→WHEP — 2026-12-06
+
+O script `tools/mediamtx_whep_spike.ps1` baixa MediaMTX v1.22.1 do release oficial, confere o arquivo Windows AMD64 contra SHA-256 `6E089BAB90E6BC95AC1493665935C27C6F0C317DF085785F14ED704C366B80A2` e grava configuração/logs em `%LOCALAPPDATA%`. Para o ensaio, SRT e WHEP/ICE ficaram limitados a `127.0.0.1`; RTSP, RTMP, HLS, MoQ, API, métricas e gravação foram desligados. Não criou regra de Firewall.
+
+Com `libx264`, a fonte sintética 1280×720@30 publicou MPEG-TS/H.264 por SRT com `streamid=publish:spike`, latência solicitada de 30 ms e duração de 60 s. O agente terminou com **1.799 quadros** (~30 FPS). O MediaMTX registrou a trilha H.264 online e uma sessão WHEP estabelecida por ICE UDP em loopback. O cliente WebRTC da página oficial do MediaMTX exibiu 1280×720; `getVideoPlaybackQuality()` reportou **1.379 quadros apresentados, 1 descartado e 0 corrompidos** antes do encerramento da trilha. O leitor fez tentativas enquanto o publicador ainda não estava disponível e conectou após a trilha aparecer; o cliente final precisa tratar/repetir essa condição.
+
+O resultado confirma que a publicação SRT já usada pelo agente ficou disponível ao cliente WebRTC/WHEP. A entrada e a trilha do servidor foram identificadas como H.264; a execução não mediu conversão/transcodificação nem comparou a saída do codec. Usou somente loopback e navegador no PC: **não mediu latência/idade de quadro, Wi‑Fi, Android, EGL, processamento, OBS, CPU/térmica do telefone nem câmera física**. Portanto `SPIKE-02`, `SPIKE-04` e a decisão de transporte permanecem abertos. Nenhum arquivo de mídia foi salvo e nenhuma tarefa do plano foi marcada.
+
 O projeto já implementa descoberta própria por UDP multicast (`239.255.42.99:39710`). LocalSend continua apenas como referência para descoberta: a API REST de transferência de arquivos não participa desse ensaio de mídia.
 
 **Resultado desta auditoria:** nenhuma implementação WebRTC foi adicionada; SRT segue no caminho de produção, `SPIKE-02` permanece aberto e nenhuma tarefa foi marcada. O telefone não estava disponível para uma sessão dinâmica durante esta auditoria.
