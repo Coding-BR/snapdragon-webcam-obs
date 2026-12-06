@@ -76,3 +76,9 @@ No diagnóstico do app durante SRT, o player registra `isCurrentMediaItemLive=tr
 A negociação SRT também usa o maior valor entre a latência de recepção e a latência mínima pedida pelo peer; a documentação recomenda cautela ao configurar menos que o padrão de 120 ms fora de redes dedicadas. As execuções locais configuraram 25/30 ms nos dois lados, mas o medidor não leu de volta o valor negociado de cada socket. Fonte primária: [opções de socket SRT](https://github.com/Haivision/srt/blob/master/docs/API/API-socket-options.md) e [modelo de latência SRT](https://github.com/Haivision/srt/blob/master/docs/features/latency.md).
 
 Próximo passo de M1: concluir `SPIKE-02`, comparar uma recepção WebRTC/stream com janela dinâmica ou uma ingestão que possa descartar com segurança quadros antigos, usando o mesmo relógio e a mesma fonte sintética. Manter o SRT em 30 ms como referência até demonstrar menor latência sem rebuffer/reconexão. A meta MVP p95 ≤250 ms permanece aberta.
+
+## Terceira variante de catch-up — 2026-12-06
+
+Uma variante 0.9.8 manteve o teto de LoadControl em 120 ms e alterou somente o catch-up: 1,05× a partir de 150 ms, 1,10× acima de 300 ms e retorno a 1,0× até 100 ms. O teste retornou 531 IDs únicos a aproximadamente 30 FPS, sem erro do player. No recorte estável, 400 amostras deram p50/p95 **311,9/338,8 ms**; o ensaio completo ficou em **317,4/446,5 ms** e o início 0–4 s teve p95 509,6 ms. O buffer inicial chegou a 709 ms, acionou 1,10× e caiu para 91 ms, quando voltou a 1,0×. `read_failed` ocorreu depois que o teste encerrou o emissor.
+
+Contra a referência 0.9.7 a 30 ms (p50/p95 estáveis 300,7/330,1 ms), o catch-up antecipado piorou p50 em 11,2 ms e p95 em 8,7 ms. A variante foi descartada; o código e NX809J foram restaurados ao 0.9.7 (SHA-256 `AB781980B80C385A7D0FF72467633A51333C4CF0499563907AE9D6C925EF759E`). Não continuar ajustando limiares sem uma medida real de live edge ou estatísticas de decodificação.

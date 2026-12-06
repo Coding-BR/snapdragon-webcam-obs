@@ -397,3 +397,10 @@ Detalhes sanitizados: [evidência de baixa latência e orientação](evidence/s6
 - **OBS** — Em sessão física separada de 18 s, OBS 33.0.3/obs-websocket 5.7.6 reportou `PLAYING`, ~30 FPS, seis amostras 1280×720 com hashes distintos. Entrada/prévia/encoder Android e saída aberta/em streaming também foram observados. A cena temporária e a desativação de entradas globais de áudio foram restauradas.
 - **Limites** — FFmpeg descartou os quadros no muxer `null`; OBS consultou amostras em memória. Nenhum vídeo, imagem ou áudio foi salvo. A rotação foi aplicada, mas ninguém confirmou visualmente se a cena física ficou em pé. A latência física, áudio, perda real da rede e estabilidade longa continuam sem medição.
 - **Progresso** — Nenhuma caixa foi marcada; total **10/87**. Evidência: [S600L no Android 0.9.6 e OBS](evidence/s600l_android_0.9.6_physical_roundtrip_2026-12-06.md). Logs brutos permaneceram em `%TEMP%`.
+
+## Terceira variante de catch-up — 2026-12-06
+
+- **Configuração** — APK 0.9.8 experimental (`versionCode=26`, SHA-256 `20013704F97805C3FCA23B7570FC45A2A2FF3EF384890D1C1E732928F3F4554C`), teto LoadControl mantido em 120 ms; catch-up 1,05× a partir de 150 ms, 1,10× acima de 300 ms e 1,0× até 100 ms. Fonte sintética 1280×720@30; SRT 30 ms por perna; duração 24 s.
+- **Resultado** — 531 IDs únicos retornados. Recorte estável 4–20 s: 400 amostras, p50/p95 **311,9/338,8 ms**; ensaio completo: **317,4/446,5 ms**. A janela inicial teve p95 509,6 ms. O buffer chegou a 709 ms, o player acelerou uma vez para 1,10× e retornou a 1,0× quando caiu a 91 ms. Sem erro do player; `read_failed` ocorreu após o limite normal do ensaio encerrar o emissor.
+- **Decisão** — Contra 0.9.7 a 30 ms (p50/p95 estáveis 300,7/330,1 ms), a variante piorou p50 em 11,2 ms e p95 em 8,7 ms. Descartada; código e NX809J restaurados a 0.9.7, SHA-256 `AB781980B80C385A7D0FF72467633A51333C4CF0499563907AE9D6C925EF759E`.
+- **Progresso** — Nenhuma caixa marcada; total **10/87**. A meta MVP p95 ≤250 ms segue aberta. Evidência: [experimentos sintéticos de latência](evidence/synthetic_latency_profile_comparison_2026-12-06.md).
