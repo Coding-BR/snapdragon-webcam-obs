@@ -55,6 +55,9 @@ class EglFrameBridge(
     private var positionLocation = -1
     private var textureLocation = -1
     private var matrixLocation = -1
+    private var imageAdjustmentsLocation = -1
+    private var bypassLocation = -1
+    private var imageAdjustments = ImageAdjustments.ORIGINAL
     private var decodedFrameCount = 0L
     private var lastFrameTimestampNs: Long? = null
     private var nonMonotonicTimestampCount = 0L
@@ -88,6 +91,10 @@ class EglFrameBridge(
             decoderTexture?.setDefaultBufferSize(width, height)
             encoderTarget = encoderTarget?.copy(width = width, height = height)
         }
+    }
+
+    fun setImageAdjustments(adjustments: ImageAdjustments) {
+        handler.post { imageAdjustments = adjustments }
     }
 
     fun setPreviewSurface(surface: Surface?, width: Int = 0, height: Int = 0) {
@@ -323,6 +330,13 @@ class EglFrameBridge(
         GLES20.glClearColor(0f, 0f, 0f, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         GLES20.glUseProgram(program)
+        GLES20.glUniform3f(
+            imageAdjustmentsLocation,
+            imageAdjustments.brightness,
+            imageAdjustments.contrast,
+            imageAdjustments.saturation,
+        )
+        GLES20.glUniform1f(bypassLocation, if (imageAdjustments.bypass) 1f else 0f)
 
         positionBuffer.position(0)
         coordinateBuffer.position(0)
@@ -430,9 +444,20 @@ class EglFrameBridge(
                 #extension GL_OES_EGL_image_external : require
                 precision mediump float;
                 uniform samplerExternalOES uTexture;
+                uniform vec3 uImageAdjustments;
+                uniform float uBypass;
                 varying vec2 vTextureCoordinate;
                 void main() {
-                    gl_FragColor = texture2D(uTexture, vTextureCoordinate);
+                    vec4 source = texture2D(uTexture, vTextureCoordinate);
+                    if (uBypass > 0.5) {
+                        gl_FragColor = source;
+                    } else {
+                        vec3 color = (source.rgb - vec3(0.5)) * uImageAdjustments.y +
+                            vec3(0.5 + uImageAdjustments.x);
+                        float luminance = dot(color, vec3(0.2126, 0.7152, 0.0722));
+                        color = mix(vec3(luminance), color, uImageAdjustments.z);
+                        gl_FragColor = vec4(clamp(color, 0.0, 1.0), source.a);
+                    }
                 }
             """.trimIndent(),
         )
@@ -448,6 +473,8 @@ class EglFrameBridge(
         positionLocation = GLES20.glGetAttribLocation(program, "aPosition")
         textureLocation = GLES20.glGetAttribLocation(program, "aTextureCoordinate")
         matrixLocation = GLES20.glGetUniformLocation(program, "uTextureMatrix")
+        imageAdjustmentsLocation = GLES20.glGetUniformLocation(program, "uImageAdjustments")
+        bypassLocation = GLES20.glGetUniformLocation(program, "uBypass")
     }
 
     private fun compileShader(type: Int, source: String): Int {

@@ -10,6 +10,8 @@ O build debug **0.9.7** (`versionCode=25`, SHA-256 `AB781980B80C385A7D0FF7246763
 
 O build de desenvolvimento **0.9.8** (`versionCode=26`, SHA-256 `ACB0FFD6CC77BCA9AF4C676833B63FC131F04B6FDAB53FA78A38ABC346F3DBC1`) acrescenta telemetria nativa SRT por direção: taxa, banda estimada, RTT, contadores de perda/retransmissão/descarte e fila. Também mostra a variação EWMA entre amostras de RTT de 1 s; isso é um indicador de estabilidade do RTT, não jitter de pacotes nem latência ponta a ponta. Build e instalação no NX809J passaram; a validação durante uma sessão está pendente.
 
+O build **0.9.9** (`versionCode=27`, SHA-256 `67C386717A4DDC127D10FA2A972C836928BBD5D4784D95369EEDA837C4B7E21D`) adiciona perfis EGL Original (bypass de ajustes), Natural, Pouca luz, Estúdio e Manual, com brilho, contraste e saturação aplicados na GPU à prévia e à saída. Compilou e instalou no NX809J; inspeção visual da prévia/OBS e calibração dos perfis ainda estão pendentes. A webcam continua conectada ao PC.
+
 O status detalhado é **10/87 tarefas concluídas**. Siga a ordem e marque cada critério somente com evidência no [plano oficial](docs/PROJECT_PLAN.md); consulte os [resultados de teste](docs/TEST_RESULTS.md).
 
 ## Arquitetura-alvo

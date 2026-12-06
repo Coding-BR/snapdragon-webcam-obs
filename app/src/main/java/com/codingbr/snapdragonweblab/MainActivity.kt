@@ -18,9 +18,13 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.Spinner
 import android.widget.ScrollView
 import android.widget.TextView
 import android.util.Size
@@ -41,6 +45,8 @@ import com.codingbr.snapdragonweblab.transport.video.LowLatencyMediaCodecRendere
 import com.codingbr.snapdragonweblab.transport.video.FrameTimingSnapshot
 import com.codingbr.snapdragonweblab.transport.video.StreamPackSurfaceSource
 import com.codingbr.snapdragonweblab.transport.video.TimingPercentiles
+import com.codingbr.snapdragonweblab.transport.video.ImageAdjustments
+import com.codingbr.snapdragonweblab.transport.video.ImageProfile
 import com.codingbr.snapdragonweblab.transport.SrtDataSource
 import com.codingbr.snapdragonweblab.transport.SrtRttVariationTracker
 import com.codingbr.snapdragonweblab.transport.toSrtSendMetrics
@@ -110,6 +116,14 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var metrics: TextView
     private lateinit var outputStatus: TextView
+    private lateinit var imageProfileSpinner: Spinner
+    private lateinit var imageProfileStatus: TextView
+    private lateinit var brightnessSeekBar: SeekBar
+    private lateinit var contrastSeekBar: SeekBar
+    private lateinit var saturationSeekBar: SeekBar
+    private var currentImageProfile = ImageProfile.ORIGINAL
+    private var currentImageAdjustments = ImageAdjustments.ORIGINAL
+    private var updatingImageControls = false
     private var player: ExoPlayer? = null
     private var playerBufferedDurationMs = 0L
     private val lowLatencyLoadControl = LowLatencyStreamingLoadControl()
@@ -523,6 +537,8 @@ class MainActivity : Activity() {
             dp(220),
         ).apply { bottomMargin = dp(12) })
 
+        content.addView(buildImageProcessingCard(), matchWrap().apply { bottomMargin = dp(12) })
+
         val metricsCard = card()
         metricsCard.addView(label("DIAGNÓSTICO", 11f, MUTED, bold = true), matchWrap())
         metrics = label("Resolução: aguardando primeiro quadro\nFPS decodificados: --\nTempos EGL: aguardando quadros\nLatência ponta a ponta/perdas de rede: não medidas", 13f, Color.WHITE).apply {
@@ -532,7 +548,7 @@ class MainActivity : Activity() {
         content.addView(metricsCard, matchWrap().apply { bottomMargin = dp(12) })
 
         content.addView(label(
-            "A webcam conecta somente ao PC. O telefone recebe vídeo pela rede local e aplica o compositor EGL de identidade; não usa câmera interna nem USB para a webcam. Áudio, latência, reconexão e validação visual no OBS ainda precisam de ensaio.",
+            "A webcam conecta somente ao PC. O telefone recebe vídeo pela rede local e aplica o perfil EGL escolhido à prévia e ao retorno; a câmera interna não participa do fluxo. Áudio, latência, reconexão e validação visual no OBS ainda precisam de ensaio.",
             12f,
             MUTED,
         ), matchWrap())
@@ -542,6 +558,157 @@ class MainActivity : Activity() {
             addView(content, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
     }
+
+    private fun buildImageProcessingCard(): View {
+        val processingCard = card()
+        processingCard.addView(label("PROCESSAMENTO DE IMAGEM NO REDMAGIC", 11f, MUTED, bold = true), matchWrap())
+        processingCard.addView(label(
+            "O perfil é aplicado no shader EGL à prévia e ao vídeo enviado ao PC. A troca mantém a sessão ativa.",
+            12f,
+            MUTED,
+        ), matchWrap().apply { topMargin = dp(6) })
+
+        imageProfileSpinner = Spinner(this)
+        imageProfileSpinner.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_item,
+            ImageProfile.entries.map(ImageProfile::displayName),
+        ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        imageProfileSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val profile = ImageProfile.entries.getOrNull(position) ?: return
+                if (profile == ImageProfile.MANUAL) {
+                    applyManualImageAdjustments()
+                } else {
+                    applyImageProfile(profile)
+                }
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+        processingCard.addView(imageProfileSpinner, matchWrap().apply { topMargin = dp(8) })
+        imageProfileStatus = label("Perfil Original · filtros desativados", 12f, Color.WHITE).apply {
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        processingCard.addView(imageProfileStatus, matchWrap())
+
+        brightnessSeekBar = addImageAdjustmentControl(
+            processingCard,
+            title = "Brilho",
+            max = BRIGHTNESS_MAX_PROGRESS,
+            initial = BRIGHTNESS_DEFAULT_PROGRESS,
+            formatValue = { progress ->
+                String.format(Locale.US, "%+.0f%%", (progress - BRIGHTNESS_DEFAULT_PROGRESS) * 0.5f)
+            },
+        ) { onImageControlChanged() }
+        contrastSeekBar = addImageAdjustmentControl(
+            processingCard,
+            title = "Contraste",
+            max = CONTRAST_MAX_PROGRESS,
+            initial = CONTRAST_DEFAULT_PROGRESS,
+            formatValue = { progress -> String.format(Locale.US, "%.2f×", 0.5f + progress / 100f) },
+        ) { onImageControlChanged() }
+        saturationSeekBar = addImageAdjustmentControl(
+            processingCard,
+            title = "Saturação",
+            max = SATURATION_MAX_PROGRESS,
+            initial = SATURATION_DEFAULT_PROGRESS,
+            formatValue = { progress -> String.format(Locale.US, "%.2f×", progress / 100f) },
+        ) { onImageControlChanged() }
+        return processingCard
+    }
+
+    private fun addImageAdjustmentControl(
+        parent: LinearLayout,
+        title: String,
+        max: Int,
+        initial: Int,
+        formatValue: (Int) -> String,
+        onChanged: () -> Unit,
+    ): SeekBar {
+        val control = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(4), 0, 0)
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        row.addView(label(title, 12f, MUTED), LinearLayout.LayoutParams(0, dp(24), 1f))
+        val value = label(formatValue(initial), 12f, Color.WHITE).apply { gravity = Gravity.END }
+        row.addView(value, LinearLayout.LayoutParams(dp(64), dp(24)))
+        control.addView(row, matchWrap())
+
+        val seekBar = SeekBar(this).apply {
+            this.max = max
+            progress = initial
+            progressTintList = android.content.res.ColorStateList.valueOf(ACCENT)
+            thumbTintList = android.content.res.ColorStateList.valueOf(ACCENT)
+        }
+        seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                value.text = formatValue(progress)
+                if (fromUser && !updatingImageControls) onChanged()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+        control.addView(seekBar, matchWrap())
+        parent.addView(control, matchWrap())
+        return seekBar
+    }
+
+    private fun applyImageProfile(profile: ImageProfile) {
+        currentImageProfile = profile
+        currentImageAdjustments = profile.adjustments
+        updatingImageControls = true
+        brightnessSeekBar.progress = brightnessToProgress(profile.adjustments.brightness)
+        contrastSeekBar.progress = contrastToProgress(profile.adjustments.contrast)
+        saturationSeekBar.progress = saturationToProgress(profile.adjustments.saturation)
+        updatingImageControls = false
+        applyCurrentImageAdjustments()
+    }
+
+    private fun applyManualImageAdjustments() {
+        currentImageProfile = ImageProfile.MANUAL
+        currentImageAdjustments = ImageAdjustments(
+            brightness = (brightnessSeekBar.progress - BRIGHTNESS_DEFAULT_PROGRESS) / 200f,
+            contrast = 0.5f + contrastSeekBar.progress / 100f,
+            saturation = saturationSeekBar.progress / 100f,
+            bypass = false,
+        )
+        applyCurrentImageAdjustments()
+    }
+
+    private fun onImageControlChanged() {
+        if (imageProfileSpinner.selectedItemPosition != ImageProfile.MANUAL.ordinal) {
+            imageProfileSpinner.setSelection(ImageProfile.MANUAL.ordinal)
+        }
+        applyManualImageAdjustments()
+    }
+
+    private fun applyCurrentImageAdjustments() {
+        frameBridge.setImageAdjustments(currentImageAdjustments)
+        val profileName = currentImageProfile.displayName
+        imageProfileStatus.text = "$profileName · brilho ${String.format(Locale.US, "%+.2f", currentImageAdjustments.brightness)} · " +
+            "contraste ${String.format(Locale.US, "%.2f", currentImageAdjustments.contrast)}× · " +
+            "saturação ${String.format(Locale.US, "%.2f", currentImageAdjustments.saturation)}×"
+        recordDebugSrtEvent(
+            "image_profile name=${currentImageProfile.name.lowercase(Locale.US)} " +
+                "brightness=${currentImageAdjustments.brightness} contrast=${currentImageAdjustments.contrast} " +
+                "saturation=${currentImageAdjustments.saturation} bypass=${currentImageAdjustments.bypass}"
+        )
+    }
+
+    private fun brightnessToProgress(value: Float) =
+        (BRIGHTNESS_DEFAULT_PROGRESS + value * 200f).toInt().coerceIn(0, BRIGHTNESS_MAX_PROGRESS)
+
+    private fun contrastToProgress(value: Float) =
+        ((value - 0.5f) * 100f).toInt().coerceIn(0, CONTRAST_MAX_PROGRESS)
+
+    private fun saturationToProgress(value: Float) =
+        (value * 100f).toInt().coerceIn(0, SATURATION_MAX_PROGRESS)
 
     private fun connect() {
         val candidate = endpointField.text.toString().trim()
@@ -1160,6 +1327,12 @@ class MainActivity : Activity() {
         private const val TAG = "SnapdragonWebcam"
         private const val MAX_DIAGNOSTICS_BYTES = 64 * 1024L
         private const val SRT_METRICS_SAMPLE_INTERVAL_MS = 1_000L
+        private const val BRIGHTNESS_MAX_PROGRESS = 100
+        private const val BRIGHTNESS_DEFAULT_PROGRESS = 50
+        private const val CONTRAST_MAX_PROGRESS = 150
+        private const val CONTRAST_DEFAULT_PROGRESS = 50
+        private const val SATURATION_MAX_PROGRESS = 200
+        private const val SATURATION_DEFAULT_PROGRESS = 100
         private val RECONNECT_DELAYS_MS = longArrayOf(1_000L, 2_000L, 4_000L, 8_000L, 15_000L)
         private val DEBUG_LOG_LOCK = Any()
         private const val BACKGROUND = 0xFF08121B.toInt()

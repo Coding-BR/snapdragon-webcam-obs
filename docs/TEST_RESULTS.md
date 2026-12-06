@@ -435,3 +435,17 @@ Detalhes sanitizados: [evidência de baixa latência e orientação](evidence/s6
 - **Interpretação** — Mede variação de atraso quadro a quadro do pipeline completo; no ensaio físico, começa após DirectShow. Não é jitter de pacotes nem atribuição exclusiva à rede. Combine com RTT/perdas/retransmissões SRT de cada direção para localizar o gargalo.
 - **Verificação local** — Os três arquivos PowerShell passaram pelo parser. A sequência determinística de idades 100, 104, 99 e 98 ms produziu variações 4, 5 e 1 ms e EWMA final 3,87 ms. Nenhuma sessão no telefone foi iniciada; ainda falta obter p50/p95 reais numa execução sintética e numa física.
 - **Progresso** — Nenhuma caixa marcada; total **10/87**.
+
+## Perfis de cor EGL no Android 0.9.9 — 2026-12-06
+
+- **Implementação** — O compositor EGL aplica brilho, contraste e saturação na GPU. A UI permite Original (bypass de ajustes), Natural, Pouca luz, Estúdio e Manual; três controles manuais alteram o shader durante a sessão. Prévia e encoder usam o mesmo programa EGL. A webcam externa continua conectada por USB somente ao PC.
+- **Build/instalação** — `:app:assembleDebug` passou. `adb install -r -d` instalou `versionName=0.9.9`, `versionCode=27` no NX809J/API 36. SHA-256 do APK: `67C386717A4DDC127D10FA2A972C836928BBD5D4784D95369EEDA837C4B7E21D`.
+- **Validação pendente** — O telefone estava bloqueado após a instalação. Não foi aberta a interface nem iniciada uma sessão; logo, não há confirmação visual dos controles, da imagem de cada preset, da correspondência prévia/OBS, nem de custo térmico. Os valores dos presets ainda são heurísticos.
+- **Progresso** — Nenhuma caixa marcada; total **10/87**. `IMG-01` e `IMG-02` seguem abertos até os critérios visuais/A-B serem observados.
+
+## Estado do enlace Wi‑Fi antes de nova medição — 2026-12-06
+
+- **Leitura ADB** — NX809J associado a 5745 MHz (5 GHz), 802.11ac, TX/RX informados 866/585 Mb/s, RSSI −25 dBm. A tela estava bloqueada; nenhuma sessão SRT/webcam foi iniciada.
+- **Limite** — Link rate é negociação do rádio, não throughput efetivo da LAN. Não mede latência, jitter, perda ou capacidade máxima. SSID, BSSID, IP e MAC foram omitidos.
+- **Próxima comparação** — Repetir a mesma medição física de idade de quadro com a S600L conectada somente ao PC e o telefone nesta banda; comparar p50/p95, variação interquadros e estatísticas SRT às evidências de 2,4 GHz. [Estado e procedimento](evidence/nx809j_wifi_link_probe_2026-12-06.md).
+- **Progresso** — Nenhuma caixa marcada; total **10/87**.
