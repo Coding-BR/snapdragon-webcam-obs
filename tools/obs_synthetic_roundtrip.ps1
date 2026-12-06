@@ -20,6 +20,8 @@ param(
     [int]$CameraHeight = 720,
     [ValidateRange(1, 60)]
     [int]$CameraFps = 30,
+    [ValidateSet(0, 180)]
+    [int]$CameraRotationDegrees = 0,
     [ValidateRange(20, 5000)]
     [int]$LatencyMilliseconds = 30,
     [string]$SyntheticScreenshotPath,
@@ -410,6 +412,7 @@ try {
                 '-NoProfile', '-File', $agentScript,
                 '-Mode', 'camera', '-DeviceId', $CameraDeviceId,
                 '-Width', "$CameraWidth", '-Height', "$CameraHeight", '-Fps', "$CameraFps",
+                '-CameraRotationDegrees', "$CameraRotationDegrees",
                 '-TransportMode', 'listener', '-BindAddress', $PcAddress, '-Port', "$InputPort",
                 '-LatencyMilliseconds', "$LatencyMilliseconds"
             )

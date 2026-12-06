@@ -320,12 +320,13 @@ Esta primeira sonda foi sucedida pelo ensaio sustentado documentado mais abaixo;
 
 Detalhes sanitizados: [evidência de baixa latência e orientação](evidence/s600l_low_latency_orientation_2026-12-06.md). Os logs brutos permaneceram em `%TEMP%`; somente o frame de orientação sintético foi inspecionado e não foi adicionado ao repositório.
 
-## Correção da orientação da S600L na captura do PC — 2026-12-06
+## Orientação física da S600L confirmada no OBS — 2026-12-06
 
-- **Alteração** — `tools/pc_agent.ps1 -Mode camera` aplica `hflip,vflip` antes da codificação, girando a imagem em 180° sem mudar resolução. O padrão é 180°; `-CameraRotationDegrees 0` desativa a correção. O modo sintético e o Android não foram alterados.
-- **Sonda física local** — EMEET S600L permaneceu conectada por USB ao PC. DirectShow negociou MJPEG 1280×720@30; FFmpeg 9.1 aplicou o filtro, codificou 300 quadros H.264 em 10,03 s e enviou por SRT loopback. Um receptor FFmpeg descartou os quadros no muxer `null` e decodificou 299 quadros 1280×720 a aproximadamente 30 FPS. Nenhuma imagem ou gravação foi salva; não houve áudio, telefone ou OBS nesta sonda.
-- **Integração OBS** — Uma nova tentativa do harness iniciou OBS, mas não recebeu resposta ao pedido `CreateScene` após 30 s; o ensaio terminou antes de iniciar a captura. O harness encerrou OBS e confirmou restauração byte a byte dos arquivos de configuração. A integração completa com telefone/OBS ainda precisa ser repetida; a orientação física também aguarda confirmação visual.
-- **Progresso** — Nenhuma caixa foi marcada: total **10/87**, M1 **2/7**, M2 **4/9**. Evidência: [sonda local de rotação](evidence/s600l_rotation_pc_probe_2026-12-06.md). Logs brutos ficaram em `%TEMP%` e não foram adicionados ao Git.
+- **Diagnóstico visual** — A prévia OBS do fluxo físico com `hflip,vflip` mostrou pessoa e ambiente de cabeça para baixo. O filtro de 180° era a causa da inversão neste posicionamento da S600L.
+- **Correção** — `tools/pc_agent.ps1 -Mode camera` e `tools/measure_physical_camera_roundtrip.ps1` agora usam `-CameraRotationDegrees 0` por padrão. A opção `180` segue disponível; `obs_synthetic_roundtrip.ps1` agora encaminha esse parâmetro ao agente.
+- **Ensaio físico integrado** — EMEET S600L ligada por USB somente ao PC; DirectShow MJPEG 1280×720@30; Snapdragon Webcam Lab 0.9.6 no NX809J/API 36; SRT a 30 ms por perna. O ensaio de 36 s recebeu fluxo no OBS em estado `PLAYING`, com 8/8 amostras distintas, dimensão 1280×720 e ~30 FPS. Android registrou entrada, submissões à prévia e encoder e saída SRT aberta/em streaming. A prévia foi inspecionada durante a execução e mostrou a orientação correta.
+- **Privacidade e limites** — O harness manteve as amostras apenas em memória para dimensões/hash. Nenhum arquivo de imagem, vídeo ou áudio foi salvo. Configurações temporárias de OBS e entradas globais de áudio foram restauradas. Latência física, áudio e estabilidade longa continuam pendentes.
+- **Progresso** — Nenhuma caixa foi marcada: total **10/87**, M1 **2/7**, M2 **4/9**. Evidência: [ensaio físico com correção visual](evidence/s600l_android_0.9.6_orientation_fix_2026-12-06.md). Logs brutos ficaram em `%TEMP%` e não foram adicionados ao Git.
 
 ## S600L girada: retorno físico pelo NX809J a FFmpeg — 2026-12-06
 
@@ -336,8 +337,16 @@ Detalhes sanitizados: [evidência de baixa latência e orientação](evidence/s6
 
 ## Comparação de atraso sintético e perfil padrão — 2026-12-06
 
-- **Método** — Padrão sintético PC → NX809J → PC, com ID de quadro em pixels, relógio monotônico comum no PC para origem/retorno e amostras decodificadas apenas em memória. A idade cobre as duas pernas SRT e o processamento Android; não cobre webcam física, exposição, OBS ou display. Sem câmera, áudio, captura de tela ou arquivo de mídia.
-- **Perfis** — Cada perfil durou 24 s no Android 0.9.5, com endpoints explícitos. SRT 60 ms por perna estabilizou em p50 931–945 ms por janelas de 4 s; 40 ms, 877–909 ms; 30 ms, 867–874 ms; 20 ms começou em 790–798 ms, mas cresceu para 909 ms e 1.149 ms nas duas últimas janelas. 30 ms foi escolhido por reduzir atraso e permanecer estável nos 16 s medidos; 20 ms foi rejeitado por deriva.
-- **Perfil 30 ms** — 426 amostras no intervalo 4–20 s: p50 872,1 ms, p95 886,7 ms. O player reportou fila p50 132 ms/p95 298 ms, e LoadControl p50 115 ms/p95 118 ms. A captura inicial tem p50 1.458 ms/p95 5.363 ms na janela 0–4 s; a estabilização inicial continua pendente de otimização. Decoder `c2.qti.avc.decoder` acelerado por hardware não anuncia `FEATURE_LowLatency`; `KEY_LOW_LATENCY` não foi forçado.
-- **Build mais novo** — Android 0.9.6 (`versionCode=24`, SHA-256 `8AFFA39BCB803193B68CF948E1FBF8328C5483165D54EA17CF5F99BDA3A15B0D`) compilou e instalou. A repetição de latência com essa versão e a medição física da S600L ficaram pendentes porque o NX809J estava bloqueado e o harness recusou iniciar.
-- **Progresso** — Nenhuma tarefa foi marcada; total **10/87**. Evidência detalhada: [comparação sintética](evidence/synthetic_latency_profile_comparison_2026-12-06.md). Os arquivos brutos permanecem em `%TEMP%`.
+- **Método** — Padrão sintético PC → NX809J → PC, ID binário de quadro e relógio monotônico comum no PC. Um leitor contínuo amostrou a saída em memória antes da origem começar. A idade cobre as duas pernas SRT e o processamento Android, não a exposição da webcam, OBS ou display. Sem webcam, áudio, captura de tela ou arquivo de mídia.
+- **Perfis, versão 0.9.6** — Cada execução durou 24 s e foi comparada na janela 4–20 s: SRT 20 ms por perna p50 863,5/p95 894,3 ms; 30 ms 805,3/851,8 ms; 40 ms 876,9/889,9 ms; 60 ms 915,2/931,7 ms. O perfil padrão de 30 ms foi o mais rápido; os quatro não mostraram erro fatal ou esgotamento de reconexões.
+- **Fila e início** — No perfil de 30 ms, `totalBufferedDuration` p50 133/p95 414 ms; LoadControl p50 112/p95 118 ms. Catch-up passou por 1,10× e 1,00×. O intervalo 0–4 s teve p50 1.435 ms/p95 4.644 ms com rajada de quadros antigos; o início ainda precisa de trabalho. O decoder `c2.qti.avc.decoder` é hardware, mas não anuncia `FEATURE_LowLatency`, portanto `KEY_LOW_LATENCY` não foi forçado.
+- **Build** — Android 0.9.6 (`versionCode=24`, SHA-256 `8AFFA39BCB803193B68CF948E1FBF8328C5483165D54EA17CF5F99BDA3A15B0D`), compilado, instalado e medido.
+- **Progresso** — Nenhuma tarefa foi marcada; total **10/87**. Evidência: [comparação sintética](evidence/synthetic_latency_profile_comparison_2026-12-06.md). Logs brutos ficaram em `%TEMP%`.
+
+## Round-trip físico da S600L no Android 0.9.6 e OBS — 2026-12-06
+
+- **Configuração** — EMEET S600L por USB somente no PC, MJPEG 1280×720@30, rotação 180° aplicada no agente Windows, NX809J/API 36 com APK 0.9.6 e SRT a 30 ms por perna. O telefone recebeu e processou o vídeo e devolveu H.264 ao PC.
+- **Receptor FFmpeg** — A sessão de 30 s retornou 891 quadros em 29,20 s de PTS (~30,48 FPS). Android reportou entrada 1280×720, prévia e encoder em avanço, saída SRT aberta/em streaming; não houve retry de conexão nem erro fatal de player/saída/FFmpeg.
+- **OBS** — Em sessão física separada de 18 s, OBS 33.0.3/obs-websocket 5.7.6 reportou `PLAYING`, ~30 FPS, seis amostras 1280×720 com hashes distintos. Entrada/prévia/encoder Android e saída aberta/em streaming também foram observados. A cena temporária e a desativação de entradas globais de áudio foram restauradas.
+- **Limites** — FFmpeg descartou os quadros no muxer `null`; OBS consultou amostras em memória. Nenhum vídeo, imagem ou áudio foi salvo. A rotação foi aplicada, mas ninguém confirmou visualmente se a cena física ficou em pé. A latência física, áudio, perda real da rede e estabilidade longa continuam sem medição.
+- **Progresso** — Nenhuma caixa foi marcada; total **10/87**. Evidência: [S600L no Android 0.9.6 e OBS](evidence/s600l_android_0.9.6_physical_roundtrip_2026-12-06.md). Logs brutos permaneceram em `%TEMP%`.

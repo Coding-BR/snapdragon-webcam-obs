@@ -18,7 +18,7 @@ param(
     [ValidateRange(1, 60)]
     [int]$Fps = 30,
     [ValidateSet(0, 180)]
-    [int]$CameraRotationDegrees = 180,
+    [int]$CameraRotationDegrees = 0,
     [ValidateRange(1, 5000)]
     [int]$LatencyMilliseconds = 30,
     [ValidateRange(0, 3600)]

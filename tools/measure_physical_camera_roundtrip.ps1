@@ -18,7 +18,7 @@ param(
     [ValidateRange(1, 60)]
     [int]$Fps = 30,
     [ValidateSet(0, 180)]
-    [int]$CameraRotationDegrees = 180,
+    [int]$CameraRotationDegrees = 0,
     [ValidateRange(20, 5000)]
     [int]$LatencyMilliseconds = 30,
     [string]$FfmpegPath
@@ -138,9 +138,19 @@ try {
     $agent = Start-Process -FilePath (Get-Command powershell.exe -ErrorAction Stop).Source `
         -ArgumentList $agentArguments -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput $agentStdout -RedirectStandardError $agentStderr
-    Start-Sleep -Milliseconds 700
-    $agent.Refresh()
-    if ($agent.HasExited) { throw "Physical camera source exited early; inspect $agentStderr" }
+    $agentReadyClock = [System.Diagnostics.Stopwatch]::StartNew()
+    $agentReady = $false
+    while ($agentReadyClock.Elapsed.TotalSeconds -lt 15) {
+        $agent.Refresh()
+        if ($agent.HasExited) { throw "Physical camera source exited before opening SRT; inspect $agentStderr" }
+        if ((Test-Path -LiteralPath $agentStdout -PathType Leaf) -and
+            (Select-String -LiteralPath $agentStdout -SimpleMatch -Quiet 'Input #0, dshow')) {
+            $agentReady = $true
+            break
+        }
+        Start-Sleep -Milliseconds 100
+    }
+    if (-not $agentReady) { throw "DirectShow did not open the physical camera within 15 seconds; inspect $agentStdout" }
 
     $remoteCommand = "am start -n $activityName -a $debugAction --es $inputExtra '$inputUrl' --es $outputExtra '$outputUrl'"
     [void](Invoke-Adb @('shell', $remoteCommand))
@@ -153,6 +163,7 @@ try {
     $phoneEncoderFrames = [regex]::Matches($phoneLog, 'encoder_surface_frame_submitted count=(\d+)')
     $phoneOutputOpen = $phoneLog -match 'output_open value=true'
     $phoneOutputStreaming = $phoneLog -match 'output_streaming value=true'
+    $inputConnectRetries = [regex]::Matches($phoneLog, 'open_failed stage=caller_connect').Count
     $playerErrors = [regex]::Matches($phoneLog, 'player_error|output_start_failed|output_reconnect_exhausted').Count
 
     [void](Invoke-Adb @('shell', 'am', 'force-stop', $packageName))
@@ -163,21 +174,30 @@ try {
     $receiverOut = $receiverStdoutTask.GetAwaiter().GetResult()
     Set-Content -LiteralPath $receiverStderr -Value $receiverLog -Encoding UTF8
     Set-Content -LiteralPath $receiverStdout -Value $receiverOut -Encoding UTF8
-    $decodedFrames = [regex]::Matches($receiverLog, '(?m)Parsed_showinfo_\d+.*?\bn:\s*\d+')
+    $decodedFrames = [regex]::Matches($receiverLog, '(?m)Parsed_showinfo_\d+.*?\bn:\s*\d+\s+pts:\s*-?\d+\s+pts_time:(?<pts>-?\d+(?:\.\d+)?)')
     $receivedVideo = $receiverLog -match '(?im)Video:.*\bH\.264\b|Video:.*\bh264\b'
     $receivedResolution = $receiverLog -match "(?im)Video:.*\b${Width}x${Height}\b"
     $fatalReceiver = $receiverLog -match '(?im)(Conversion failed|Error while decoding|Error writing|Could not write|Failed to open|I/O error)'
+    $mediaSpanSeconds = 0.0
+    $receivedFps = 0.0
+    if ($decodedFrames.Count -gt 1) {
+        $firstPts = [double]::Parse($decodedFrames[0].Groups['pts'].Value, [System.Globalization.CultureInfo]::InvariantCulture)
+        $lastPts = [double]::Parse($decodedFrames[$decodedFrames.Count - 1].Groups['pts'].Value, [System.Globalization.CultureInfo]::InvariantCulture)
+        $mediaSpanSeconds = $lastPts - $firstPts
+        if ($mediaSpanSeconds -gt 0) { $receivedFps = ($decodedFrames.Count - 1) / $mediaSpanSeconds }
+    }
 
     Write-Host "Android input decoded at ${Width}x${Height}: $phoneHasInputResolution"
     Write-Host "Phone output opened/streaming: $phoneOutputOpen/$phoneOutputStreaming"
     Write-Host "Phone encoder progress samples: $($phoneEncoderFrames.Count)"
-    Write-Host "Receiver decoded frames (memory-only processing): $($decodedFrames.Count)"
+    Write-Host ("Receiver decoded frames (memory only): {0} over {1:F2} media seconds (~{2:F2} FPS)" -f $decodedFrames.Count, $mediaSpanSeconds, $receivedFps)
     Write-Host "Receiver saw H.264 at requested resolution: $($receivedVideo -and $receivedResolution)"
-    Write-Host "Player/output fatal diagnostics: $playerErrors; FFmpeg fatal errors: $fatalReceiver"
+    Write-Host "Initial PC-listener connect retries: $inputConnectRetries; player/output fatal diagnostics: $playerErrors; FFmpeg fatal errors: $fatalReceiver"
     Write-Host "Logs (diagnostics only, no image/audio): $testDirectory"
 
     if (-not $phoneHasInputResolution -or -not $phoneOutputOpen -or -not $phoneOutputStreaming -or
         $phoneEncoderFrames.Count -eq 0 -or $decodedFrames.Count -lt ($DurationSeconds * [Math]::Max(1, [int]($Fps * 0.5))) -or
+        $receivedFps -lt ($Fps * 0.8) -or
         -not $receivedVideo -or -not $receivedResolution -or $playerErrors -gt 0 -or $fatalReceiver) {
         throw 'The physical camera did not complete a clean PC → NX809J → PC round-trip. Inspect the local diagnostic logs.'
     }

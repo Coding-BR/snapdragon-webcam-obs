@@ -26,6 +26,72 @@ $frameWidth = 264
 $frameHeight = 32
 $frameBytes = $frameWidth * $frameHeight
 
+if (-not ('SnapdragonLatency.FrameReader' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace SnapdragonLatency {
+    public sealed class FrameSample {
+        public int FrameId { get; private set; }
+        public long ReturnQpc { get; private set; }
+        public FrameSample(int frameId, long returnQpc) { FrameId = frameId; ReturnQpc = returnQpc; }
+    }
+
+    public sealed class FrameReader {
+        private readonly Stream stream;
+        private readonly int frameWidth;
+        private readonly int frameBytes;
+        private readonly CancellationTokenSource cancellation = new CancellationTokenSource();
+        private readonly ConcurrentQueue<FrameSample> samples = new ConcurrentQueue<FrameSample>();
+        private Task worker;
+
+        public FrameReader(Stream input, int width, int height) {
+            stream = input;
+            frameWidth = width;
+            frameBytes = checked(width * height);
+        }
+
+        public void Start() { worker = Task.Run((Action)ReadFrames); }
+
+        private void ReadFrames() {
+            var frame = new byte[frameBytes];
+            try {
+                while (!cancellation.IsCancellationRequested) {
+                    int offset = 0;
+                    while (offset < frameBytes) {
+                        int count = stream.ReadAsync(frame, offset, frameBytes - offset, cancellation.Token)
+                            .GetAwaiter().GetResult();
+                        if (count <= 0) return;
+                        offset += count;
+                    }
+                    int frameId = 0;
+                    for (int bit = 0; bit < 16; bit++) {
+                        int pixelIndex = (16 * frameWidth) + 7 + (16 * bit);
+                        if (frame[pixelIndex] >= 128) frameId |= (1 << bit);
+                    }
+                    samples.Enqueue(new FrameSample(frameId, Stopwatch.GetTimestamp()));
+                }
+            } catch (OperationCanceledException) { }
+              catch (IOException) { }
+              catch (ObjectDisposedException) { }
+        }
+
+        public FrameSample[] GetSamples() { return samples.ToArray(); }
+
+        public void Stop() {
+            cancellation.Cancel();
+            if (worker != null) { try { worker.Wait(5000); } catch (AggregateException) { } }
+        }
+    }
+}
+'@
+}
+
 function Invoke-Adb([string[]]$Arguments) {
     $adbArguments = @()
     if ($Serial) { $adbArguments += @('-s', $Serial) }
@@ -96,8 +162,9 @@ $outputUrl = "srt://${PcAddress}:${OutputPort}?mode=caller&latency=${latencyMicr
 $receiverUrl = "srt://${PcAddress}:${OutputPort}?mode=listener&latency=${latencyMicroseconds}&payload_size=1316&transtype=live&messageapi=1"
 $receiver = $null
 $agent = $null
+$frameReader = $null
 $activityStarted = $false
-$frameSamples = [System.Collections.Generic.List[object]]::new()
+$frameSamples = @()
 
 try {
     Write-Host "Synthetic-only latency measurement; no webcam, audio, screen capture, or media file. Logs: $testDirectory"
@@ -119,6 +186,8 @@ try {
     $receiver.StartInfo = $receiverInfo
     if (-not $receiver.Start()) { throw 'Could not start the local SRT return receiver.' }
     $receiverStderrTask = $receiver.StandardError.ReadToEndAsync()
+    $frameReader = [SnapdragonLatency.FrameReader]::new($receiver.StandardOutput.BaseStream, $frameWidth, $frameHeight)
+    $frameReader.Start()
     Start-Sleep -Milliseconds 700
     if ($receiver.HasExited) { throw 'The local SRT return receiver exited before the test started.' }
 
@@ -141,51 +210,21 @@ try {
     [void](Invoke-Adb @('shell', $remoteCommand))
     $activityStarted = $true
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
-    $rawStream = $receiver.StandardOutput.BaseStream
-    $readBuffer = New-Object byte[] $frameBytes
-    $timedOut = $false
-
-    :ReadFrames while (-not $receiver.HasExited) {
-        $offset = 0
-        $pendingRead = $null
-        while ($offset -lt $frameBytes) {
-            if ($null -eq $pendingRead) {
-                $pendingRead = $rawStream.ReadAsync($readBuffer, $offset, $frameBytes - $offset)
-            }
-            $winner = [System.Threading.Tasks.Task]::WhenAny($pendingRead, [System.Threading.Tasks.Task]::Delay(500)).GetAwaiter().GetResult()
-            if ($winner -ne $pendingRead) {
-                if ($clock.Elapsed.TotalSeconds -ge ($DurationSeconds + 2)) {
-                    $timedOut = $true
-                    break ReadFrames
-                }
-                continue
-            }
-            $readCount = $pendingRead.GetAwaiter().GetResult()
-            $pendingRead = $null
-            if ($readCount -le 0) { break ReadFrames }
-            $offset += $readCount
-        }
-        $returnQpc = [System.Diagnostics.Stopwatch]::GetTimestamp()
-        $frameId = 0
-        for ($bit = 0; $bit -lt 16; $bit++) {
-            $pixelIndex = (16 * $frameWidth) + 7 + (16 * $bit)
-            if ($readBuffer[$pixelIndex] -ge 128) { $frameId = $frameId -bor (1 -shl $bit) }
-        }
-        $frameSamples.Add([pscustomobject]@{ FrameId = $frameId; ReturnQpc = $returnQpc })
+    while (-not $receiver.HasExited -and $clock.Elapsed.TotalSeconds -lt ($DurationSeconds + 2)) {
+        Start-Sleep -Milliseconds 100
+        $receiver.Refresh()
     }
-    if ($timedOut) {
+    if (-not $receiver.HasExited) {
         Write-Host "Measurement window ended with the SRT listener still open; stopping only the local receiver after $($DurationSeconds + 2) seconds."
         Stop-ProcessTree $receiver
     }
+    $frameReader.Stop()
+    $frameSamples = @($frameReader.GetSamples())
     $receiverStderr = $receiverStderrTask.GetAwaiter().GetResult()
     $receiverStderrPath = Join-Path $testDirectory 'receiver.stderr.log'
     Set-Content -LiteralPath $receiverStderrPath -Value $receiverStderr -Encoding UTF8
-    $receiverVideoMetadata = @($receiverStderr -split "`r?`n" | Where-Object { $_ -match 'Stream #0:\d+: Video:' } | Select-Object -First 1)
+    $receiverVideoMetadata = @($receiverStderr -split "`r?`n" | Where-Object { $_ -match 'Stream #0:\d+.*?Video:' } | Select-Object -First 1)
     if ($receiverVideoMetadata.Count) { Write-Host "Return stream metadata: $($receiverVideoMetadata[0].Trim())" }
-    if (-not $timedOut -and $receiver.HasExited) {
-        Write-Host "Receiver exited before the measurement window (code $($receiver.ExitCode)); details: $receiverStderrPath"
-    }
-
     if (-not $agent.HasExited) {
         Stop-Process -Id $agent.Id -Force -ErrorAction SilentlyContinue
         [void]$agent.WaitForExit(5000)
@@ -254,4 +293,5 @@ try {
     if ($activityStarted) { try { [void](Invoke-Adb @('shell', 'am', 'force-stop', $packageName)) } catch { } }
     if ($agent -and -not $agent.HasExited) { Stop-ProcessTree $agent }
     if ($receiver -and -not $receiver.HasExited) { Stop-ProcessTree $receiver }
+    if ($frameReader) { $frameReader.Stop() }
 }
