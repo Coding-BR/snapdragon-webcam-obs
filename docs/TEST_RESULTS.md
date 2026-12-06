@@ -469,3 +469,10 @@ Detalhes sanitizados: [evidência de baixa latência e orientação](evidence/s6
 - **Resultado** — O modo negociado foi MJPEG 1920×1080, 60 FPS. Foram processados **481 quadros em 8,01 s** (aprox. 60 FPS), sem erro e em tempo real.
 - **Escopo** — Confirma apenas captura/decodificação da webcam no PC. Não iniciou o agente SRT, não enviou quadros ao NX809J/OBS e não valida o encode do produto, latência ou estabilidade longa. A S600L permaneceu conectada somente ao PC.
 - **Progresso** — `WIN-04` e validação ponta a ponta continuam abertas; nenhuma caixa foi marcada. Total permanece **10/87**. Evidência: [sondagem/capturas S600L](evidence/s600l_pc_capture_probe_2026-12-06.md).
+
+## Preservar FPS da entrada na saída SRT Android — 0.10.2 — 2026-12-06
+
+- **Implementação** — O app lê `Format.frameRate` do formato selecionado pelo Media3 e configura o encoder StreamPack com essa taxa, limitada a 60 FPS. Se o formato não informar taxa, usa o FPS medido na ponte EGL; enquanto ambos estiverem indisponíveis, o início da saída aguarda. A tela distingue FPS declarado da fonte, FPS decodificado e FPS configurado para a saída. Mudança de taxa durante uma sessão agenda a reconexão do retorno.
+- **Build** — `:app:assembleDebug` passou para `versionName=0.10.2`, `versionCode=30`. APK SHA-256 `43FF07B161047E993C6ABCF4C9CD5797E636FC8E76D1CE6D87C218611A67B1B1` (24.917.721 bytes).
+- **Instalação/validação** — `adb install -r -d` falhou antes de criar sessão: `Requested internal only, but not enough space`. O ADB reportou 572 MiB livres em `/data`; o NX809J permanece em 0.10.1/code 29. Dados e cache do app não foram removidos. A configuração em 60 FPS ainda precisa ser validada no telefone e no OBS.
+- **Progresso** — Nenhuma caixa marcada; total permanece **10/87**. `HW-05` e validação ponta a ponta continuam abertas.

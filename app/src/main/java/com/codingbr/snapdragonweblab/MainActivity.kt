@@ -33,10 +33,13 @@ import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Format
 import androidx.media3.common.VideoSize
+import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.LoadControl
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import com.codingbr.snapdragonweblab.diagnostics.RuntimeDiagnosticsSampler
@@ -71,6 +74,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collect
+import kotlin.math.roundToInt
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -147,6 +151,8 @@ class MainActivity : Activity() {
     private var videoWidth = 0
     private var videoHeight = 0
     private var inputFps = 0.0
+    private var inputNominalFrameRate: Int? = null
+    private var outputConfiguredFrameRate = 0
     private var renderTimingSummary: String? = null
     private var runtimeDiagnosticsSummary = "Recursos do telefone: aguardando sessão"
     private var inputSrtMetricsSummary = "Entrada SRT: aguardando conexão"
@@ -218,6 +224,8 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     inputFps = fps
                     updateInputMetrics()
+                    maybeStartDebugOutput()
+                    maybeResumeOutput()
                 }
             },
             onEncoderFrameSubmitted = { count, timestampNs, width, height ->
@@ -279,6 +287,7 @@ class MainActivity : Activity() {
                         videoWidth = 0
                         videoHeight = 0
                         inputFps = 0.0
+                        inputNominalFrameRate = null
                         renderTimingSummary = null
                         frameBridge.resetFpsWindow()
                         updateInputMetrics()
@@ -317,6 +326,7 @@ class MainActivity : Activity() {
                         videoWidth = 0
                         videoHeight = 0
                         inputFps = 0.0
+                        inputNominalFrameRate = null
                         renderTimingSummary = null
                         frameBridge.resetFpsWindow()
                         updateInputMetrics()
@@ -324,6 +334,40 @@ class MainActivity : Activity() {
                         metrics.text = error.message ?: "Verifique o endereço do PC e a rede local."
                         scheduleInputReconnect("player_error_${error.errorCodeName}")
                     }
+                }
+            })
+            exoPlayer.addAnalyticsListener(object : AnalyticsListener {
+                override fun onVideoInputFormatChanged(
+                    eventTime: AnalyticsListener.EventTime,
+                    format: Format,
+                    decoderReuseEvaluation: DecoderReuseEvaluation?,
+                ) {
+                    val reportedFrameRate = format.frameRate
+                    val previousFrameRate = inputNominalFrameRate
+                    val selectedOutputFrameRate = reportedFrameRate
+                        .takeIf { it.isFinite() && it > 0f }
+                        ?.roundToInt()
+                        ?.coerceIn(1, MAX_OUTPUT_FRAME_RATE)
+                    inputNominalFrameRate = selectedOutputFrameRate
+                    if (selectedOutputFrameRate != null && outputConfiguredFrameRate > 0 &&
+                        selectedOutputFrameRate != outputConfiguredFrameRate
+                    ) {
+                        recordDebugSrtEvent(
+                            "input_video_frame_rate_changed previous_output_fps=$outputConfiguredFrameRate " +
+                                "new_source_fps=$selectedOutputFrameRate output_reconfiguration_required=true"
+                        )
+                        if (outputConnectionRequested) scheduleOutputReconnect("input_frame_rate_changed")
+                    }
+                    if (previousFrameRate != selectedOutputFrameRate && outputConfiguredFrameRate == 0) {
+                        recordDebugSrtEvent("input_video_frame_rate_available fps=${selectedOutputFrameRate ?: "unknown"}")
+                    }
+                    recordDebugSrtEvent(
+                        "input_video_format size=${format.width}x${format.height} " +
+                            "source_fps=$reportedFrameRate output_fps=${selectedOutputFrameRate ?: DEFAULT_OUTPUT_FRAME_RATE}"
+                    )
+                    updateInputMetrics()
+                    maybeStartDebugOutput()
+                    maybeResumeOutput()
                 }
             })
         }
@@ -848,6 +892,7 @@ class MainActivity : Activity() {
             else -> "Conectando ao PC…"
         }
         inputFps = 0.0
+        inputNominalFrameRate = null
         nonMonotonicTimestampDrops = 0L
         renderTimingSummary = null
         frameBridge.resetFpsWindow()
@@ -893,6 +938,7 @@ class MainActivity : Activity() {
         frameBridge.resetFpsWindow()
         status.text = "Desconectado"
         inputFps = 0.0
+        inputNominalFrameRate = null
         nonMonotonicTimestampDrops = 0L
         renderTimingSummary = null
         videoWidth = 0
@@ -938,9 +984,17 @@ class MainActivity : Activity() {
             "aguardando primeiro quadro"
         }
         val fps = if (inputFps > 0.0) String.format(Locale.US, "%.1f", inputFps) else "--"
+        val sourceFps = inputNominalFrameRate?.toString() ?: "--"
+        val outputFps = outputConfiguredFrameRate.takeIf { it > 0 }?.toString() ?: "--"
         val timing = renderTimingSummary ?: "Tempos de processamento EGL: aguardando quadros"
-        metrics.text = "Resolução recebida: $resolution\nFPS decodificados na ponte EGL: $fps\nQuadros na ponte EGL: $inputFramesDecoded · prévia: $previewFramesSubmitted · encoder: $outputFramesSubmitted\nPTS repetidos/retrocedidos ignorados no encoder: $nonMonotonicTimestampDrops\n$inputSrtMetricsSummary\n$outputSrtMetricsSummary\nContadores de perda/retransmissão vêm do SRT; latência ponta a ponta ainda não medida.\n$timing\n$runtimeDiagnosticsSummary"
+        metrics.text = "Resolução recebida: $resolution\nFPS fonte: $sourceFps · decodificados EGL: $fps · saída configurada: $outputFps\nQuadros na ponte EGL: $inputFramesDecoded · prévia: $previewFramesSubmitted · encoder: $outputFramesSubmitted\nPTS repetidos/retrocedidos ignorados no encoder: $nonMonotonicTimestampDrops\n$inputSrtMetricsSummary\n$outputSrtMetricsSummary\nContadores de perda/retransmissão vêm do SRT; latência ponta a ponta ainda não medida.\n$timing\n$runtimeDiagnosticsSummary"
     }
+
+    private fun resolveOutputFrameRate(): Int = inputNominalFrameRate
+        ?: inputFps.takeIf { it.isFinite() && it > 0.0 }
+            ?.roundToInt()
+            ?.coerceIn(1, MAX_OUTPUT_FRAME_RATE)
+        ?: DEFAULT_OUTPUT_FRAME_RATE
 
     /** Temporarily accelerates playback to drain stale frames from the progressive SRT queue. */
     private fun adjustLiveCatchUpSpeed(activePlayer: ExoPlayer) {
@@ -1110,10 +1164,19 @@ class MainActivity : Activity() {
             }
             return
         }
+        if (inputNominalFrameRate == null && inputFps <= 0.0) {
+            outputWaitingForInput = true
+            outputStatus.text = "Identificando FPS do fluxo antes de configurar o retorno…"
+            return
+        }
 
         outputWaitingForInput = false
         outputStartInProgress = true
         val requestGeneration = outputGeneration
+        val configuredFrameRate = resolveOutputFrameRate()
+        outputConfiguredFrameRate = configuredFrameRate
+        recordDebugSrtEvent("output_video_config size=${videoWidth}x$videoHeight fps=$configuredFrameRate")
+        updateInputMetrics()
         outputScope.launch {
             clearOutputMonitors()
             outputStreamer?.let { previous ->
@@ -1154,7 +1217,7 @@ class MainActivity : Activity() {
                     VideoConfig(
                         startBitrate = 1_500_000,
                         resolution = Size(videoWidth, videoHeight),
-                        fps = 30,
+                        fps = configuredFrameRate,
                     ),
                 )
                 if (!outputConnectionRequested || outputGeneration != requestGeneration) {
@@ -1340,6 +1403,7 @@ class MainActivity : Activity() {
         outputIsStreaming = false
         outputFailure = null
         outputFramesSubmitted = 0L
+        outputConfiguredFrameRate = 0
         outputSrtMetricsSummary = "Saída SRT: desconectada"
         updateInputMetrics()
         if (active == null) {
@@ -1404,6 +1468,8 @@ class MainActivity : Activity() {
         const val EXTRA_DEBUG_INPUT_ENDPOINT = "debug_input_endpoint"
         const val EXTRA_DEBUG_OUTPUT_ENDPOINT = "debug_output_endpoint"
         private const val DEFAULT_SRT_LATENCY_MS = 30
+        private const val DEFAULT_OUTPUT_FRAME_RATE = 30
+        private const val MAX_OUTPUT_FRAME_RATE = 60
         private const val TAG = "SnapdragonWebcam"
         private const val MAX_DIAGNOSTICS_BYTES = 64 * 1024L
         private const val SRT_METRICS_SAMPLE_INTERVAL_MS = 1_000L
