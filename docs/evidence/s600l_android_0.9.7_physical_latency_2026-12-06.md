@@ -32,3 +32,9 @@ O transporte de mídia já usa Wi‑Fi/SRT. LocalSend define descoberta UDP mult
 Referências do protocolo LocalSend: [especificação atual](https://github.com/localsend/protocol/blob/main/README.md) e [protocolo v1](https://github.com/localsend/protocol/blob/main/v1.md).
 
 O resultado não conclui `SPIKE-04`: latência permanece acima da meta, áudio sincronizado e estabilidade longa ainda não foram validados. Evidências brutas continuam locais em `%TEMP%`; nenhuma imagem foi adicionada ao repositório.
+
+## Análise complementar do início
+
+Os eventos Android foram correlacionados usando o relógio de parede registrado pelo app. A partir de `open_begin` da entrada SRT: caller conectado em **25 ms**, primeiro pacote MPEG-TS em **105 ms**, primeiro quadro decodificado em **160 ms**, player reproduzindo em **175 ms** e primeiro envio à superfície do encoder/retorno aberto em **233 ms** (`output_start_returned` em **241 ms**). O decoder selecionado foi `c2.qti.avc.decoder`; o Android reportou que o modo low-latency não é suportado por esse decoder.
+
+Isso descarta a negociação inicial da conexão SRT como explicação dos **6,6 s** até o primeiro retorno, mas ainda não identifica a causa completa. `encoder_surface_frame_submitted` confirma que o app desenhou um quadro na superfície do encoder; não confirma quando o MediaCodec produziu o primeiro access unit H.264 nem quando esse pacote chegou ao PC. Essa medição de saída codificada ainda falta. A captura teve fluxo sustentado, sem erro fatal e a ~30 FPS, mas não mediu throughput máximo nem excluiu jitter/perda; `iperf3` não estava instalado no PC nem disponível no shell do telefone. Próxima investigação: registrar o primeiro buffer codificado no Android e o primeiro pacote de vídeo no PC com timestamps comparáveis, mantendo a mesma topologia antes de trocar transporte.
