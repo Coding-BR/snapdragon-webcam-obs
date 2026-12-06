@@ -1,6 +1,7 @@
 package com.codingbr.snapdragonweblab.transport.discovery
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.net.wifi.WifiManager
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
@@ -19,6 +20,7 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.MulticastSocket
+import java.net.NetworkInterface
 import java.net.SocketTimeoutException
 
 data class DiscoveredPc(
@@ -62,27 +64,47 @@ class PcDiscoveryReceiver(
         var lastPublished = emptyList<DiscoveredPc>()
         var multicastLock: WifiManager.MulticastLock? = null
         var socket: MulticastSocket? = null
+        var multicastInterface: NetworkInterface? = null
         try {
             val wifi = appContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
             multicastLock = wifi.createMulticastLock("snapdragon-webcam-pc-discovery").apply {
                 setReferenceCounted(false)
                 acquire()
             }
+            val connectivity = appContext.getSystemService(ConnectivityManager::class.java)
+                ?: throw IllegalStateException("ConnectivityManager unavailable")
+            val activeNetwork = connectivity.activeNetwork
+                ?: throw IllegalStateException("No active network for local discovery")
+            val interfaceName = connectivity.getLinkProperties(activeNetwork)?.interfaceName
+                ?: throw IllegalStateException("Active network has no interface for local discovery")
+            val selectedInterface = NetworkInterface.getByName(interfaceName)
+                ?: throw IllegalStateException("Active network interface is unavailable")
+            multicastInterface = selectedInterface
+            if (!selectedInterface.isUp) {
+                throw IllegalStateException("Active network interface is down")
+            }
             val group = InetAddress.getByName(MULTICAST_GROUP)
             socket = MulticastSocket(null).apply {
                 reuseAddress = true
                 soTimeout = RECEIVE_TIMEOUT_MS
+                setNetworkInterface(selectedInterface)
                 bind(InetSocketAddress(MULTICAST_PORT))
                 @Suppress("DEPRECATION")
-                joinGroup(group)
+                joinGroup(InetSocketAddress(group, MULTICAST_PORT), selectedInterface)
             }
             activeSocket = socket
+            Log.i(TAG, "pc_discovery_listening group=$MULTICAST_GROUP port=$MULTICAST_PORT interface=${selectedInterface.name}")
 
+            var firstDatagramLogged = false
             while (currentCoroutineContext().isActive) {
                 try {
                     val bytes = ByteArray(MAX_PACKET_BYTES)
                     val packet = DatagramPacket(bytes, bytes.size)
                     socket.receive(packet)
+                    if (!firstDatagramLogged) {
+                        firstDatagramLogged = true
+                        Log.i(TAG, "pc_discovery_datagram_received bytes=${packet.length}")
+                    }
                     parseAnnouncement(packet)?.let { device ->
                         val key = "${device.address}:${device.srtPort}"
                         val previous = peers[key]
@@ -115,8 +137,10 @@ class PcDiscoveryReceiver(
         } finally {
             runCatching {
                 val group = InetAddress.getByName(MULTICAST_GROUP)
-                @Suppress("DEPRECATION")
-                socket?.leaveGroup(group)
+                val joinedInterface = multicastInterface
+                if (joinedInterface != null) {
+                    socket?.leaveGroup(InetSocketAddress(group, MULTICAST_PORT), joinedInterface)
+                }
             }
             socket?.close()
             if (activeSocket === socket) activeSocket = null
