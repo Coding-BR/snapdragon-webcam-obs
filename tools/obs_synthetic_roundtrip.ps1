@@ -20,6 +20,11 @@ param(
     [int]$CameraHeight = 720,
     [ValidateRange(1, 60)]
     [int]$CameraFps = 30,
+    [ValidateRange(20, 5000)]
+    [int]$LatencyMilliseconds = 60,
+    [string]$SyntheticScreenshotPath,
+    [ValidateRange(0, 7)]
+    [int]$SyntheticScreenshotIndex = 0,
     [switch]$ObsOnly,
     [string]$ObsPath = 'C:\Program Files\obs-studio\bin\64bit\obs64.exe'
 )
@@ -40,6 +45,9 @@ $sceneCollectionPath = $null
 $sceneCollectionFile = $null
 $agentScript = Join-Path $PSScriptRoot 'pc_agent.ps1'
 $cameraTest = -not [string]::IsNullOrWhiteSpace($CameraDeviceId)
+if ($cameraTest -and -not [string]::IsNullOrWhiteSpace($SyntheticScreenshotPath)) {
+    throw 'SyntheticScreenshotPath is only allowed for synthetic source frames.'
+}
 $sourceWidth = if ($cameraTest) { $CameraWidth } else { 1280 }
 $sourceHeight = if ($cameraTest) { $CameraHeight } else { 720 }
 $sourceFps = if ($cameraTest) { $CameraFps } else { 30 }
@@ -237,8 +245,8 @@ if (-not $ObsOnly) {
     }
     Assert-PhoneUnlocked
     $packageInfo = Invoke-Adb @('shell', 'dumpsys', 'package', $packageName)
-    if ($packageInfo -notmatch 'versionName=0\.9\.3' -or $packageInfo -notmatch 'versionCode=21') {
-        throw 'Install Snapdragon Webcam Lab 0.9.3 before this test.'
+    if ($packageInfo -notmatch 'versionName=0\.9\.4' -or $packageInfo -notmatch 'versionCode=22') {
+        throw 'Install Snapdragon Webcam Lab 0.9.4 before this test.'
     }
     [void](Invoke-Adb @('shell', 'run-as', $packageName, 'id'))
 }
@@ -373,9 +381,11 @@ try {
             $inputSettings[$property.Name] = $property.Value
         }
     }
-    $inputSettings['input'] = "srt://${PcAddress}:${OutputPort}?mode=listener&latency=120000&payload_size=1316&transtype=live&messageapi=1"
+    $latencyMicroseconds = $LatencyMilliseconds * 1000
+    $inputSettings['input'] = "srt://${PcAddress}:${OutputPort}?mode=listener&latency=${latencyMicroseconds}&payload_size=1316&transtype=live&messageapi=1"
     $inputSettings['input_format'] = 'mpegts'
     $inputSettings['is_local_file'] = $false
+    $inputSettings['buffering_mb'] = 0
     [void](Invoke-ObsRequest 'CreateInput' @{
         sceneName = $testSceneName
         inputName = $testInputName
@@ -391,6 +401,7 @@ try {
             '-NoProfile', '-File', $agentScript,
             '-Mode', 'synthetic', '-TransportMode', 'caller',
             '-PhoneAddress', $PcAddress, '-Port', "$OutputPort",
+            '-LatencyMilliseconds', "$LatencyMilliseconds",
             '-RunDurationSeconds', "$DurationSeconds"
         )
     } else {
@@ -399,13 +410,15 @@ try {
                 '-NoProfile', '-File', $agentScript,
                 '-Mode', 'camera', '-DeviceId', $CameraDeviceId,
                 '-Width', "$CameraWidth", '-Height', "$CameraHeight", '-Fps', "$CameraFps",
-                '-TransportMode', 'listener', '-BindAddress', $PcAddress, '-Port', "$InputPort"
+                '-TransportMode', 'listener', '-BindAddress', $PcAddress, '-Port', "$InputPort",
+                '-LatencyMilliseconds', "$LatencyMilliseconds"
             )
         } else {
             $agentArguments = @(
                 '-NoProfile', '-File', $agentScript,
                 '-Mode', 'synthetic', '-TransportMode', 'listener',
-                '-BindAddress', $PcAddress, '-Port', "$InputPort"
+                '-BindAddress', $PcAddress, '-Port', "$InputPort",
+                '-LatencyMilliseconds', "$LatencyMilliseconds"
             )
         }
     }
@@ -425,8 +438,9 @@ try {
         }
         [System.IO.File]::WriteAllText($previousPhoneDiagnosticsPath, $previousPhoneDiagnostics, [System.Text.UTF8Encoding]::new($false))
         [void](Invoke-Adb @('shell', 'run-as', $packageName, 'rm', '-f', $phoneDiagnosticsDevicePath))
-        $inputUrl = "srt://${PcAddress}:${InputPort}?mode=caller"
-        $outputUrl = "srt://${PcAddress}:${OutputPort}?mode=caller"
+        $inputUrl = "srt://${PcAddress}:${InputPort}?mode=caller&latency=${latencyMicroseconds}&payload_size=1316&transtype=live&messageapi=1"
+        $outputUrl = "srt://${PcAddress}:${OutputPort}?mode=caller&latency=${latencyMicroseconds}&payload_size=1316&transtype=live&messageapi=1"
+        Write-Host "Low-latency test profile: SRT ${LatencyMilliseconds} ms per leg; OBS Media Source buffering 0 MB."
         $remoteCommand = "am start -n $activityName -a $debugAction --es $inputExtra '$inputUrl' --es $outputExtra '$outputUrl'"
         $activityStarted = $true
         [void](Invoke-Adb @('shell', $remoteCommand))
@@ -447,6 +461,7 @@ try {
     $sampleCount = [Math]::Max(4, [Math]::Min(8, [int][Math]::Floor($DurationSeconds / 3)))
     $sampleIntervalSeconds = [Math]::Max(1, [int][Math]::Floor($DurationSeconds / $sampleCount))
     $sampleClock = [System.Diagnostics.Stopwatch]::StartNew()
+    $sampleCaptureTimes = [System.Collections.Generic.List[string]]::new()
     $interruptionTriggered = $false
     $interruptionResumed = $false
     $resumeSampleStartIndex = 0
@@ -478,9 +493,15 @@ try {
             imageWidth = $sourceWidth
             imageHeight = $sourceHeight
         }
+        $sampleCaptureTimes.Add([DateTimeOffset]::UtcNow.ToString('O'))
         $imageData = [string]$screenshot.imageData
         $base64 = if ($imageData.Contains(',')) { $imageData.Substring($imageData.IndexOf(',') + 1) } else { $imageData }
         $imageBytes = [Convert]::FromBase64String($base64)
+        if ($sample -eq $SyntheticScreenshotIndex -and -not [string]::IsNullOrWhiteSpace($SyntheticScreenshotPath)) {
+            $sampleDirectory = Split-Path -Parent $SyntheticScreenshotPath
+            if ($sampleDirectory) { [void](New-Item -ItemType Directory -Force -Path $sampleDirectory) }
+            [System.IO.File]::WriteAllBytes($SyntheticScreenshotPath, $imageBytes)
+        }
         $dimensions = Get-PngDimensions $imageBytes
         [void]$sampleDimensions.Add("$($dimensions[0])x$($dimensions[1])")
         $sha = [System.Security.Cryptography.SHA256]::Create()
@@ -538,6 +559,13 @@ try {
         Write-Host "Temporary phone diagnostics: $phoneDiagnosticsPath"
     }
     $agentLog = if (Test-Path -LiteralPath $agentStdout) { Get-Content -LiteralPath $agentStdout -Raw } else { '' }
+    if (-not $cameraTest) {
+        $sourceStartMatch = [regex]::Match($agentLog, 'ffmpeg_attempt_start_utc=([^\r\n]+)')
+        if ($sourceStartMatch.Success) { Write-Host "Synthetic PC FFmpeg start UTC: $($sourceStartMatch.Groups[1].Value)" }
+        if (-not [string]::IsNullOrWhiteSpace($SyntheticScreenshotPath) -and $SyntheticScreenshotIndex -lt $sampleCaptureTimes.Count) {
+            Write-Host "Synthetic OBS screenshot UTC: $($sampleCaptureTimes[$SyntheticScreenshotIndex])"
+        }
+    }
     $cameraCaptureSeen = $cameraTest -and $agentLog -match "Video:.*$([regex]::Escape($sourceResolution)).*$CameraFps fps"
     if ($cameraTest) {
         Write-Host "Physical camera source negotiated $sourceResolution at $CameraFps FPS: $cameraCaptureSeen"

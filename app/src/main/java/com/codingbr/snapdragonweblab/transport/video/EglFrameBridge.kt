@@ -51,7 +51,7 @@ class EglFrameBridge(
     private var frameHeight = DEFAULT_HEIGHT
     private var textureMatrix = FloatArray(16)
     private val positionBuffer = floatBuffer(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
-    private val coordinateBuffer = floatBuffer(floatArrayOf(0f, 1f, 1f, 1f, 0f, 0f, 1f, 0f))
+    private val coordinateBuffer = floatBuffer(floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f))
     private var positionLocation = -1
     private var textureLocation = -1
     private var matrixLocation = -1

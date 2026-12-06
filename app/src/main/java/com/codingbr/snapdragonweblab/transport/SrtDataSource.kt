@@ -49,7 +49,11 @@ class SrtDataSource(private val diagnosticsFile: File?) : BaseDataSource(true) {
             require(parsedUrl.transtype == null || parsedUrl.transtype == Transtype.LIVE) {
                 "Only live SRT mode is supported"
             }
-            val srtUrl = parsedUrl.copy(transtype = Transtype.LIVE, enableMessageApi = true)
+            val srtUrl = parsedUrl.copy(
+                transtype = Transtype.LIVE,
+                enableMessageApi = true,
+                latencyInMs = parsedUrl.latencyInMs ?: DEFAULT_SRT_LATENCY_MS,
+            )
             require(srtUrl.payloadSize == null || srtUrl.payloadSize == TS_PAYLOAD_SIZE) {
                 "SRT MPEG-TS payload size must be $TS_PAYLOAD_SIZE bytes"
             }
@@ -159,6 +163,7 @@ class SrtDataSource(private val diagnosticsFile: File?) : BaseDataSource(true) {
         const val TAG = "SrtDataSource"
         const val TS_PAYLOAD_SIZE = 1316
         const val MAX_DIAGNOSTICS_BYTES = 64 * 1024L
+        const val DEFAULT_SRT_LATENCY_MS = 60
         val DIAGNOSTIC_LOCK = Any()
     }
 }

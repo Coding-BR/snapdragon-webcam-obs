@@ -18,7 +18,7 @@ param(
     [ValidateRange(1, 60)]
     [int]$Fps = 30,
     [ValidateRange(1, 5000)]
-    [int]$LatencyMilliseconds = 120,
+    [int]$LatencyMilliseconds = 60,
     [ValidateRange(0, 3600)]
     [int]$RunDurationSeconds = 0,
     [ValidateRange(0, 5)]
@@ -234,6 +234,7 @@ try {
 
         Write-Host "Tentativa SRT $($retryIndex + 1)/$($ReconnectAttempts + 1)."
         $attemptClock = [System.Diagnostics.Stopwatch]::StartNew()
+        Write-Host "ffmpeg_attempt_start_utc=$([DateTimeOffset]::UtcNow.ToString('O'))"
         & $FfmpegPath @attemptArguments 2>&1 | ForEach-Object {
             $line = $_.ToString()
             if ($Mode -eq 'camera' -and $device.Id) {

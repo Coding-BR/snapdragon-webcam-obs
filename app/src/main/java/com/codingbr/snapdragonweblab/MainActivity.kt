@@ -25,10 +25,13 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.util.Size
 import androidx.media3.common.MediaItem
+import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import com.codingbr.snapdragonweblab.diagnostics.RuntimeDiagnosticsSampler
@@ -56,6 +59,41 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
+/** Caps live SRT buffering below Media3's built-in 500 ms minimum for the default policy. */
+private class LowLatencyStreamingLoadControl : DefaultLoadControl() {
+    @Volatile
+    var lastObservedBufferUs: Long = 0L
+        private set
+
+    @Volatile
+    var lastLoadingDecision: Boolean = false
+        private set
+
+    override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
+        lastObservedBufferUs = parameters.bufferedDurationUs
+        lastLoadingDecision = parameters.bufferedDurationUs < MAX_BUFFERED_DURATION_US &&
+            super.shouldContinueLoading(parameters)
+        return lastLoadingDecision
+    }
+
+    override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean {
+        val configuredBufferUs = if (parameters.rebuffering) REBUFFER_BUFFER_US else START_BUFFER_US
+        val minBufferUs = if (parameters.targetLiveOffsetUs != C.TIME_UNSET) {
+            minOf(configuredBufferUs, parameters.targetLiveOffsetUs / 2)
+        } else {
+            configuredBufferUs
+        }
+        val playoutBufferUs = (parameters.bufferedDurationUs / parameters.playbackSpeed).toLong()
+        return minBufferUs <= 0L || playoutBufferUs >= minBufferUs
+    }
+
+    private companion object {
+        const val MAX_BUFFERED_DURATION_US = 250_000L
+        const val START_BUFFER_US = 50_000L
+        const val REBUFFER_BUFFER_US = 100_000L
+    }
+}
+
 class MainActivity : Activity() {
     private lateinit var previewSurface: SurfaceView
     private lateinit var endpointField: EditText
@@ -64,6 +102,8 @@ class MainActivity : Activity() {
     private lateinit var metrics: TextView
     private lateinit var outputStatus: TextView
     private var player: ExoPlayer? = null
+    private var playerBufferedDurationMs = 0L
+    private val lowLatencyLoadControl = LowLatencyStreamingLoadControl()
     private lateinit var frameBridge: EglFrameBridge
     private var outputStreamer: VideoOnlySingleStreamer? = null
     private val outputScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -104,6 +144,15 @@ class MainActivity : Activity() {
                 if (inputConnectionRequested) {
                     runtimeDiagnosticsSummary = snapshot.displayText()
                     recordDebugSrtEvent(snapshot.diagnosticLine())
+                    player?.let { activePlayer ->
+                        playerBufferedDurationMs = activePlayer.totalBufferedDuration
+                        recordDebugSrtEvent(
+                            "player_buffered_duration_ms=$playerBufferedDurationMs " +
+                                "load_control_buffered_ms=${lowLatencyLoadControl.lastObservedBufferUs / 1_000} " +
+                                "load_control_continue=${lowLatencyLoadControl.lastLoadingDecision} " +
+                                "state=${activePlayer.playbackState}"
+                        )
+                    }
                     updateInputMetrics()
                 }
             }
@@ -171,7 +220,9 @@ class MainActivity : Activity() {
                 }
             },
         )
-        player = ExoPlayer.Builder(this).build().also { exoPlayer ->
+        player = ExoPlayer.Builder(this)
+            .setLoadControl(lowLatencyLoadControl)
+            .build().also { exoPlayer ->
             exoPlayer.volume = 0f
             exoPlayer.addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(playbackState: Int) {
@@ -395,7 +446,7 @@ class MainActivity : Activity() {
         val outputCard = card()
         outputCard.addView(label("RETORNO DE VÍDEO PARA O OBS", 11f, MUTED, bold = true), matchWrap())
         outputEndpointField = EditText(this).apply {
-            hint = "srt://IP_LOCAL:9998?mode=caller&latency=120000&payload_size=1316&transtype=live&messageapi=1"
+            hint = "srt://IP_LOCAL:9998?mode=caller&latency=60000&payload_size=1316&transtype=live&messageapi=1"
             setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setTextColor(Color.WHITE)
@@ -817,7 +868,17 @@ class MainActivity : Activity() {
                     if (outputConnectionRequested) startOutputAttempt(isRetry = true)
                     return@launch
                 }
-                streamer.startStream(SrtMediaDescriptor(raw))
+                val outputLatencyMicroseconds = DEFAULT_SRT_LATENCY_MS * 1_000
+                val outputDescriptorUrl = if (uri.getQueryParameter("latency") == null) {
+                    uri.buildUpon()
+                        .appendQueryParameter("latency", outputLatencyMicroseconds.toString())
+                        .build()
+                        .toString()
+                } else {
+                    raw
+                }
+                recordDebugSrtEvent("output_srt_latency_us=${Uri.parse(outputDescriptorUrl).getQueryParameter("latency")}")
+                streamer.startStream(SrtMediaDescriptor(outputDescriptorUrl))
                 outputStartInProgress = false
                 if (!outputConnectionRequested || outputGeneration != requestGeneration) {
                     if (outputStreamer === streamer) outputStreamer = null
@@ -1021,6 +1082,7 @@ class MainActivity : Activity() {
         const val ACTION_DEBUG_SRT_LOOPBACK = "com.codingbr.snapdragonweblab.DEBUG_SRT_LOOPBACK"
         const val EXTRA_DEBUG_INPUT_ENDPOINT = "debug_input_endpoint"
         const val EXTRA_DEBUG_OUTPUT_ENDPOINT = "debug_output_endpoint"
+        private const val DEFAULT_SRT_LATENCY_MS = 60
         private const val TAG = "SnapdragonWebcam"
         private const val MAX_DIAGNOSTICS_BYTES = 64 * 1024L
         private val RECONNECT_DELAYS_MS = longArrayOf(1_000L, 2_000L, 4_000L, 8_000L, 15_000L)

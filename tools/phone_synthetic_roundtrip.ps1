@@ -9,6 +9,8 @@ param(
     [int]$OutputPort = 39713,
     [ValidateRange(5, 120)]
     [int]$DurationSeconds = 18,
+    [ValidateRange(20, 5000)]
+    [int]$LatencyMilliseconds = 60,
     [switch]$TraceTimestamps,
     [string]$FfmpegPath
 )
@@ -90,8 +92,8 @@ if (-not $Serial) {
 
 Assert-PhoneUnlocked
 $packageInfo = Invoke-Adb @('shell', 'dumpsys', 'package', $packageName)
-if ($packageInfo -notmatch 'versionName=0\.9\.3' -or $packageInfo -notmatch 'versionCode=21') {
-    throw 'Install Snapdragon Webcam Lab 0.9.3 before this test.'
+if ($packageInfo -notmatch 'versionName=0\.9\.4' -or $packageInfo -notmatch 'versionCode=22') {
+    throw 'Install Snapdragon Webcam Lab 0.9.4 before this test.'
 }
 [void](Invoke-Adb @('shell', 'run-as', $packageName, 'id'))
 [void](Invoke-Adb @('shell', 'run-as', $packageName, 'rm', '-f', 'files/srt_diagnostics.log'))
@@ -99,9 +101,10 @@ if ($packageInfo -notmatch 'versionName=0\.9\.3' -or $packageInfo -notmatch 'ver
 $testDirectory = Join-Path $env:TEMP ("snapdragon-roundtrip-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $testDirectory | Out-Null
 $agentScript = Join-Path $PSScriptRoot 'pc_agent.ps1'
-$receiverUrl = "srt://${PcAddress}:${OutputPort}?mode=listener&latency=120000&payload_size=1316&transtype=live&messageapi=1"
-$inputUrl = "srt://${PcAddress}:${InputPort}?mode=caller"
-$outputUrl = "srt://${PcAddress}:${OutputPort}?mode=caller"
+$latencyMicroseconds = $LatencyMilliseconds * 1000
+$receiverUrl = "srt://${PcAddress}:${OutputPort}?mode=listener&latency=${latencyMicroseconds}&payload_size=1316&transtype=live&messageapi=1"
+$inputUrl = "srt://${PcAddress}:${InputPort}?mode=caller&latency=${latencyMicroseconds}&payload_size=1316&transtype=live&messageapi=1"
+$outputUrl = "srt://${PcAddress}:${OutputPort}?mode=caller&latency=${latencyMicroseconds}&payload_size=1316&transtype=live&messageapi=1"
 $receiverStdout = Join-Path $testDirectory 'return.stdout.log'
 $receiverStderr = Join-Path $testDirectory 'return.stderr.log'
 $agentStdout = Join-Path $testDirectory 'agent.stdout.log'
@@ -126,7 +129,8 @@ try {
     $agentArguments = @(
         '-NoProfile', '-File', $agentScript,
         '-Mode', 'synthetic', '-TransportMode', 'listener',
-        '-BindAddress', $PcAddress, '-Port', "$InputPort"
+        '-BindAddress', $PcAddress, '-Port', "$InputPort",
+        '-LatencyMilliseconds', "$LatencyMilliseconds"
     )
     $agent = Start-Process -FilePath 'powershell.exe' -ArgumentList $agentArguments -WindowStyle Hidden `
         -RedirectStandardOutput $agentStdout -RedirectStandardError $agentStderr -PassThru
