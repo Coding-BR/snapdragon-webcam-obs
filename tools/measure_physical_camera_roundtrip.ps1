@@ -231,6 +231,8 @@ $agent = $null
 $frameReader = $null
 $frameSamples = @()
 $activityStarted = $false
+$clockCalibrationStart = $null
+$clockCalibrationEnd = $null
 
 try {
     $stayOnSetting = Invoke-Adb @('shell', 'settings', 'get', 'global', 'stay_on_while_plugged_in')
@@ -293,6 +295,7 @@ try {
     }
     if (-not $agentReady) { throw "DirectShow did not open the physical camera within 15 seconds; inspect $agentStdout" }
 
+    $clockCalibrationStart = Get-AndroidPcClockCalibration -Serial $Serial
     $launchClock = [System.Diagnostics.Stopwatch]::StartNew()
     $remoteCommand = "am start -n $activityName -a $debugAction --es $inputExtra '$inputUrl' --es $outputExtra '$outputUrl'"
     [void](Invoke-Adb @('shell', $remoteCommand))
@@ -335,6 +338,7 @@ try {
     while ($measurementClock.Elapsed.TotalSeconds -lt $DurationSeconds) { Start-Sleep -Milliseconds 250 }
 
     $phoneLog = Invoke-Adb @('shell', 'run-as', $packageName, 'cat', 'files/srt_diagnostics.log')
+    $clockCalibrationEnd = Get-AndroidPcClockCalibration -Serial $Serial
     Set-Content -LiteralPath $phoneLogPath -Value $phoneLog -Encoding UTF8
     $phoneHasInputResolution = $phoneLog -match "input_video_size=${Width}x${Height}"
     $phoneEncoderFrames = [regex]::Matches($phoneLog, 'encoder_surface_frame_submitted count=(\d+)')
@@ -391,6 +395,13 @@ try {
         $loadControlBuffers.Add([double]$match.Groups[2].Value)
     }
     $srtDiagnosticSamples = @(Get-SrtDiagnosticSamples -DiagnosticLog $phoneLog)
+    [void](Write-AndroidPcClockCorrelation `
+        -DiagnosticLog $phoneLog `
+        -StartCalibration $clockCalibrationStart `
+        -EndCalibration $clockCalibrationEnd `
+        -AgeRecords $latencyRecords.ToArray() `
+        -CsvPath (Join-Path $testDirectory 'android_pc_clock_correlation.csv') `
+        -NearbyWindowSeconds 1.0)
 
     Write-Host "Android input decoded at ${Width}x${Height}: $phoneHasInputResolution"
     Write-Host "Phone output opened/streaming: $phoneOutputOpen/$phoneOutputStreaming"

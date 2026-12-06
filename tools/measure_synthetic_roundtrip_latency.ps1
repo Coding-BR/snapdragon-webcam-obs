@@ -412,6 +412,8 @@ $sdpProxy = $null
 $frameReader = $null
 $activityStarted = $false
 $frameSamples = @()
+$clockCalibrationStart = $null
+$clockCalibrationEnd = $null
 
 try {
     Write-Host "Synthetic-only latency measurement; no webcam, audio, screen capture, or media file. Logs: $testDirectory"
@@ -536,6 +538,7 @@ paths:
     $agent.Refresh()
     if ($agent.HasExited) { throw "Synthetic source exited early; inspect $agentStderr" }
 
+    $clockCalibrationStart = Get-AndroidPcClockCalibration -Serial $Serial
     $remoteCommand = "am start -n $activityName -a $debugAction --es $inputExtra '$inputUrl' --es $outputExtra '$outputUrl'"
     [void](Invoke-Adb @('shell', $remoteCommand))
     $activityStarted = $true
@@ -572,6 +575,7 @@ paths:
         [void]$agent.WaitForExit(5000)
     }
     $phoneLog = Invoke-Adb @('shell', 'run-as', $packageName, 'cat', 'files/srt_diagnostics.log')
+    $clockCalibrationEnd = Get-AndroidPcClockCalibration -Serial $Serial
     Set-Content -LiteralPath $phoneLogPath -Value $phoneLog -Encoding UTF8
     $agentLog = if (Test-Path -LiteralPath $agentStdout) { Get-Content -LiteralPath $agentStdout -Raw } else { '' }
 
@@ -602,6 +606,13 @@ paths:
         $loadControlBuffers.Add([int]$match.Groups[2].Value)
     }
     $srtDiagnosticSamples = @(Get-SrtDiagnosticSamples -DiagnosticLog $phoneLog)
+    [void](Write-AndroidPcClockCorrelation `
+        -DiagnosticLog $phoneLog `
+        -StartCalibration $clockCalibrationStart `
+        -EndCalibration $clockCalibrationEnd `
+        -AgeRecords $latencyRecords.ToArray() `
+        -CsvPath (Join-Path $testDirectory 'android_pc_clock_correlation.csv') `
+        -NearbyWindowSeconds 1.0)
     Write-SrtDiagnosticSummary -Samples $srtDiagnosticSamples -CsvPath (Join-Path $testDirectory 'srt_link_samples.csv')
     Write-Host "Returned marker frames sampled in memory: $($frameSamples.Count)"
     Write-Host "Unique frame IDs paired source → return: $($seenFrames.Count)"

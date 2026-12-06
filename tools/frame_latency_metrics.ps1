@@ -165,3 +165,229 @@ function Write-SrtDiagnosticSummary {
     }
     Write-Host "Per-direction Android SRT samples: $CsvPath"
 }
+
+function New-PersistentAdbClockReader {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Serial
+    )
+
+    $adbPath = (Get-Command adb -ErrorAction Stop).Source
+    $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+    $startInfo.FileName = $adbPath
+    $startInfo.Arguments = "-s `"$Serial`" shell -T"
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    $startInfo.RedirectStandardInput = $true
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $false
+
+    $adbProcess = [System.Diagnostics.Process]::new()
+    $adbProcess.StartInfo = $startInfo
+    if (-not $adbProcess.Start()) { throw 'Could not start the persistent ADB shell for clock calibration.' }
+
+    $readClock = {
+        if ($adbProcess.HasExited) { throw 'The persistent ADB shell exited during clock calibration.' }
+        $adbProcess.StandardInput.WriteLine('date +%s%3N')
+        $adbProcess.StandardInput.Flush()
+        $readLine = $adbProcess.StandardOutput.ReadLineAsync()
+        if (-not $readLine.Wait(5000)) { throw 'The persistent ADB shell did not return the Android clock within 5 seconds.' }
+        return $readLine.Result
+    }.GetNewClosure()
+
+    $closeReader = {
+        if (-not $adbProcess.HasExited) {
+            try { $adbProcess.StandardInput.WriteLine('exit') } catch { }
+            try { $adbProcess.StandardInput.Close() } catch { }
+            if (-not $adbProcess.WaitForExit(2000)) {
+                try { $adbProcess.Kill() } catch { }
+            }
+        }
+        $adbProcess.Dispose()
+    }.GetNewClosure()
+
+    return [pscustomobject]@{ Read = $readClock; Close = $closeReader }
+}
+
+function Get-AndroidPcClockCalibration {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Serial,
+        [ValidateRange(3, 31)]
+        [int]$SampleCount = 7
+    )
+
+    if ([string]::IsNullOrWhiteSpace($Serial)) { throw 'An ADB serial is required for Android clock calibration.' }
+    $clockReader = New-PersistentAdbClockReader -Serial $Serial
+    $samples = [System.Collections.Generic.List[object]]::new()
+    try {
+        for ($index = 0; $index -lt $SampleCount; $index++) {
+            $beforeQpc = [System.Diagnostics.Stopwatch]::GetTimestamp()
+            $epochText = (& $clockReader.Read).Trim()
+            $afterQpc = [System.Diagnostics.Stopwatch]::GetTimestamp()
+            $androidEpochMs = 0L
+            if (-not [long]::TryParse($epochText, [System.Globalization.NumberStyles]::Integer, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$androidEpochMs)) {
+                throw "Android clock command did not return one Unix epoch millisecond value: '$epochText'"
+            }
+
+            $roundTripMs = ($afterQpc - $beforeQpc) * 1000.0 / [System.Diagnostics.Stopwatch]::Frequency
+            $samples.Add([pscustomobject]@{
+                AndroidEpochMs = [double]$androidEpochMs
+                PcQpc = ([double]$beforeQpc + [double]$afterQpc) / 2.0
+                RoundTripMs = $roundTripMs
+                UncertaintyMs = ($roundTripMs / 2.0) + 1.0
+            })
+        }
+    } finally {
+        & $clockReader.Close
+    }
+
+    $best = $samples | Sort-Object RoundTripMs | Select-Object -First 1
+    return [pscustomobject]@{
+        AndroidEpochMs = [double]$best.AndroidEpochMs
+        PcQpc = [double]$best.PcQpc
+        RoundTripMs = [double]$best.RoundTripMs
+        UncertaintyMs = [double]$best.UncertaintyMs
+        Samples = $samples.Count
+    }
+}
+
+function Get-AndroidPcClockMapping {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [pscustomobject]$StartCalibration,
+        [Parameter(Mandatory = $true)]
+        [pscustomobject]$EndCalibration
+    )
+
+    $deltaAndroidMs = [double]$EndCalibration.AndroidEpochMs - [double]$StartCalibration.AndroidEpochMs
+    $deltaPcQpc = [double]$EndCalibration.PcQpc - [double]$StartCalibration.PcQpc
+    $nominalQpcPerMs = [double][System.Diagnostics.Stopwatch]::Frequency / 1000.0
+    if ($deltaAndroidMs -le 0 -or $deltaPcQpc -le 0) {
+        return [pscustomobject]@{ IsValid = $false; QpcPerAndroidMs = $nominalQpcPerMs; DriftPpm = $null }
+    }
+
+    $qpcPerAndroidMs = $deltaPcQpc / $deltaAndroidMs
+    $driftPpm = (($qpcPerAndroidMs / $nominalQpcPerMs) - 1.0) * 1000000.0
+    return [pscustomobject]@{
+        IsValid = ([Math]::Abs($driftPpm) -le 10000.0)
+        QpcPerAndroidMs = $qpcPerAndroidMs
+        DriftPpm = $driftPpm
+    }
+}
+
+function Write-AndroidPcClockCorrelation {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [AllowEmptyString()]
+        [string]$DiagnosticLog,
+        [Parameter(Mandatory = $true)]
+        [pscustomobject]$StartCalibration,
+        [Parameter(Mandatory = $true)]
+        [pscustomobject]$EndCalibration,
+        [Parameter(Mandatory = $true)]
+        [AllowEmptyCollection()]
+        [object[]]$AgeRecords,
+        [Parameter(Mandatory = $true)]
+        [string]$CsvPath,
+        [double]$NearbyWindowSeconds = 1.0
+    )
+
+    $mapping = Get-AndroidPcClockMapping -StartCalibration $StartCalibration -EndCalibration $EndCalibration
+    $referenceQpc = [double]$StartCalibration.PcQpc
+    $windowQpc = [double]$NearbyWindowSeconds * [System.Diagnostics.Stopwatch]::Frequency
+    $rows = [System.Collections.Generic.List[object]]::new()
+
+    foreach ($line in ($DiagnosticLog -split "`r?`n")) {
+        $lineMatch = [regex]::Match($line, '^(?<epoch>\d+)\s+(?<payload>.*)$')
+        if (-not $lineMatch.Success) { continue }
+
+        $eventName = 'diagnostic_fields'
+        $fields = $lineMatch.Groups['payload'].Value
+        $namedEventMatch = [regex]::Match($fields, '^(?<event>[A-Za-z0-9_.-]+)(?:\s+(?<fields>.*))?$')
+        if ($namedEventMatch.Success) {
+            $eventName = $namedEventMatch.Groups['event'].Value
+            $fields = $namedEventMatch.Groups['fields'].Value
+        }
+        $metric = $null
+        if ($eventName -eq 'frame_timing') {
+            $metric = 'frame_timing'
+        } elseif ($eventName -eq 'srt_input_stats' -or $eventName -eq 'srt_output_stats') {
+            $metric = $eventName
+        } elseif ($fields -match '(?:^|\s)player_buffered_duration_ms=') {
+            $metric = 'player_buffer'
+        } else {
+            continue
+        }
+
+        $androidEpochMs = [double]::Parse($lineMatch.Groups['epoch'].Value, [System.Globalization.CultureInfo]::InvariantCulture)
+        $pcQpc = $null
+        $clockUncertaintyMs = $null
+        $pcElapsedSeconds = $null
+        $nearby = @()
+        $nearbyP50 = $null
+        $nearbyP95 = $null
+        if ($mapping.IsValid) {
+            $fraction = ($androidEpochMs - [double]$StartCalibration.AndroidEpochMs) /
+                ([double]$EndCalibration.AndroidEpochMs - [double]$StartCalibration.AndroidEpochMs)
+            $pcQpc = [double]$StartCalibration.PcQpc +
+                (($androidEpochMs - [double]$StartCalibration.AndroidEpochMs) * [double]$mapping.QpcPerAndroidMs)
+            $clockUncertaintyMs = ([double]$StartCalibration.UncertaintyMs * (1.0 - $fraction)) +
+                ([double]$EndCalibration.UncertaintyMs * $fraction) + 1.0
+            $pcElapsedSeconds = ($pcQpc - $referenceQpc) / [System.Diagnostics.Stopwatch]::Frequency
+            $nearby = @($AgeRecords | Where-Object {
+                [Math]::Abs([double]$_.ReturnQpc - $pcQpc) -le $windowQpc
+            } | ForEach-Object { [double]$_.AgeMs })
+            if ($nearby.Count) {
+                $nearbyP50 = Get-FrameLatencyPercentile -Values ([double[]]$nearby) -Percentile 0.50
+                $nearbyP95 = Get-FrameLatencyPercentile -Values ([double[]]$nearby) -Percentile 0.95
+            }
+        }
+
+        $fieldValues = @{}
+        foreach ($fieldMatch in [regex]::Matches($fields, '(?<key>[A-Za-z0-9_]+)=(?<value>[^\s]+)')) {
+            $fieldValues[$fieldMatch.Groups['key'].Value] = $fieldMatch.Groups['value'].Value
+        }
+        $formatNumber = { param($value) if ($null -eq $value) { '' } else { ([double]$value).ToString('F3', [System.Globalization.CultureInfo]::InvariantCulture) } }
+
+        $rows.Add([pscustomobject]@{
+            Metric = $metric
+            AndroidEpochMs = $lineMatch.Groups['epoch'].Value
+            AndroidElapsedRealtimeNs = if ($fieldValues.ContainsKey('elapsed_realtime_ns')) { $fieldValues['elapsed_realtime_ns'] } else { '' }
+            PcElapsedSeconds = & $formatNumber $pcElapsedSeconds
+            ClockUncertaintyMs = & $formatNumber $clockUncertaintyMs
+            NearbyWindowSeconds = $NearbyWindowSeconds
+            NearbyAgeSampleCount = $nearby.Count
+            NearbyAgeP50Ms = & $formatNumber $nearbyP50
+            NearbyAgeP95Ms = & $formatNumber $nearbyP95
+            PlayerBufferedDurationMs = if ($fieldValues.ContainsKey('player_buffered_duration_ms')) { $fieldValues['player_buffered_duration_ms'] } else { '' }
+            LoadControlBufferedMs = if ($fieldValues.ContainsKey('load_control_buffered_ms')) { $fieldValues['load_control_buffered_ms'] } else { '' }
+            RttMs = if ($fieldValues.ContainsKey('rtt_ms')) { $fieldValues['rtt_ms'] } else { '' }
+            RttVariationEwmaMs = if ($fieldValues.ContainsKey('rtt_variation_ewma_ms')) { $fieldValues['rtt_variation_ewma_ms'] } else { '' }
+            SocketBufferMs = if ($fieldValues.ContainsKey('buffer_ms')) { $fieldValues['buffer_ms'] } else { '' }
+            LostPacketsTotal = if ($fieldValues.ContainsKey('lost_packets_total')) { $fieldValues['lost_packets_total'] } else { '' }
+            RetransmittedPacketsTotal = if ($fieldValues.ContainsKey('retransmitted_packets_total')) { $fieldValues['retransmitted_packets_total'] } else { '' }
+            DroppedPacketsTotal = if ($fieldValues.ContainsKey('dropped_packets_total')) { $fieldValues['dropped_packets_total'] } else { '' }
+            RawFields = $fields
+        })
+    }
+
+    if ($rows.Count) {
+        $rows | Export-Csv -NoTypeInformation -Delimiter ';' -Encoding UTF8 $CsvPath
+    } else {
+        Set-Content -LiteralPath $CsvPath -Value 'Metric;AndroidEpochMs;AndroidElapsedRealtimeNs;PcElapsedSeconds;ClockUncertaintyMs;NearbyWindowSeconds;NearbyAgeSampleCount;NearbyAgeP50Ms;NearbyAgeP95Ms;PlayerBufferedDurationMs;LoadControlBufferedMs;RttMs;RttVariationEwmaMs;SocketBufferMs;LostPacketsTotal;RetransmittedPacketsTotal;DroppedPacketsTotal;RawFields' -Encoding UTF8
+    }
+
+    $uncertaintyBoundMs = [Math]::Max([double]$StartCalibration.UncertaintyMs, [double]$EndCalibration.UncertaintyMs) + 1.0
+    Write-Host ("Android↔PC clock calibration: start/end best RTT {0:F2}/{1:F2} ms; conservative baseline uncertainty <= {2:F2} ms; measured clock drift {3}; mapping valid={4}." -f `
+        $StartCalibration.RoundTripMs, $EndCalibration.RoundTripMs, $uncertaintyBoundMs, $(if ($null -eq $mapping.DriftPpm) { 'unknown' } else { ('{0:F1} ppm' -f $mapping.DriftPpm) }), $mapping.IsValid)
+    if (-not $mapping.IsValid) {
+        Write-Warning 'Android/PC clock mapping was rejected (non-positive interval or >1% apparent drift); correlated PC times and nearby age percentiles are blank.'
+    }
+    Write-Host "Android/PC diagnostic correlation: $($rows.Count) rows; nearby returned-frame age window ±${NearbyWindowSeconds}s; $CsvPath"
+    return $rows.Count
+}
