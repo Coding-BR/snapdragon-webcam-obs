@@ -247,8 +247,27 @@ if (-not $ObsOnly) {
     }
     Assert-PhoneUnlocked
     $packageInfo = Invoke-Adb @('shell', 'dumpsys', 'package', $packageName)
-    if ($packageInfo -notmatch 'versionName=0\.9\.6' -or $packageInfo -notmatch 'versionCode=24') {
-        throw 'Install Snapdragon Webcam Lab 0.9.6 before this test.'
+    $buildConfigPath = Join-Path $PSScriptRoot '..\app\build.gradle.kts'
+    if (-not (Test-Path -LiteralPath $buildConfigPath -PathType Leaf)) {
+        throw "Android build configuration was not found: $buildConfigPath"
+    }
+    $buildConfig = [System.IO.File]::ReadAllText((Resolve-Path -LiteralPath $buildConfigPath).Path)
+    $expectedVersionNameMatch = [regex]::Match($buildConfig, '(?m)^\s*versionName\s*=\s*"([^"]+)"')
+    $expectedVersionCodeMatch = [regex]::Match($buildConfig, '(?m)^\s*versionCode\s*=\s*(\d+)')
+    $installedVersionNameMatch = [regex]::Match($packageInfo, '(?m)^\s*versionName=([^\s]+)')
+    $installedVersionCodeMatch = [regex]::Match($packageInfo, '(?m)^\s*versionCode=(\d+)')
+    if (-not $expectedVersionNameMatch.Success -or -not $expectedVersionCodeMatch.Success) {
+        throw "Could not read versionName/versionCode from $buildConfigPath"
+    }
+    if (-not $installedVersionNameMatch.Success -or -not $installedVersionCodeMatch.Success -or
+        $installedVersionNameMatch.Groups[1].Value -ne $expectedVersionNameMatch.Groups[1].Value -or
+        $installedVersionCodeMatch.Groups[1].Value -ne $expectedVersionCodeMatch.Groups[1].Value) {
+        $installedVersion = if ($installedVersionNameMatch.Success -and $installedVersionCodeMatch.Success) {
+            "$($installedVersionNameMatch.Groups[1].Value) (versionCode $($installedVersionCodeMatch.Groups[1].Value))"
+        } else {
+            'unknown'
+        }
+        throw "Install Snapdragon Webcam Lab $($expectedVersionNameMatch.Groups[1].Value) (versionCode $($expectedVersionCodeMatch.Groups[1].Value)) before this test; installed version is $installedVersion."
     }
     [void](Invoke-Adb @('shell', 'run-as', $packageName, 'id'))
 }

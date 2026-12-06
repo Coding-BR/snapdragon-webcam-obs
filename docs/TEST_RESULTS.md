@@ -357,9 +357,24 @@ Detalhes sanitizados: [evidência de baixa latência e orientação](evidence/s6
 
 - **Alteração** — O campo de retorno do Android agora sugere UDP 9999 e informa que o OBS deve escutar nessa porta; a entrada PC → telefone usa UDP 9998. O guia no README apresenta as duas pontas com URLs SRT. Isso corrige a sugestão confusa que apontava o retorno para a porta de entrada.
 - **Build e instalação** — `:app:assembleDebug` passou; `adb install -r` retornou `Success`; o NX809J/API 36 confirmou `versionName=0.9.7`, `versionCode=25`. APK SHA-256: `AB781980B80C385A7D0FF72467633A51333C4CF0499563907AE9D6C925EF759E`. Kotlin manteve apenas os avisos conhecidos de APIs de cor de barras depreciadas.
-- **Limite** — A instalação ocorreu com o telefone bloqueado; não foi possível inspecionar a tela 0.9.7 nem repetir o fluxo de rede nesta versão. O ensaio físico visual anterior foi feito no 0.9.6. Nenhuma regra de Firewall foi criada ou alterada.
+- **Limite** — A tela do 0.9.7 ainda não foi inspecionada visualmente. Uma validação física posterior do fluxo PC → telefone → OBS passou, registrada a seguir. Nenhuma regra de Firewall foi criada ou alterada.
 - **Licenças/topologia** — `docs/ARCHITECTURE.md` agora lista portas candidatas, política de Firewall e licenças/versões diretas; `THIRD_PARTY_NOTICES.md` identifica SRT 1.5.7/MPL-2.0 e OpenSSL 3.5.1/Apache-2.0 incluídos via srtdroid. O SBOM transitivo ainda falta.
 - **Progresso** — Nenhuma tarefa foi marcada; total permanece **10/87**. `ARCH-04` continua aberto até comparação de transporte, metas de latência/áudio e SBOM.
+
+## Round-trip físico da S600L no Android 0.9.7 e OBS — 2026-12-06
+
+- **Harness** — `tools/obs_synthetic_roundtrip.ps1` agora confere a versão instalada contra `versionName` e `versionCode` do Gradle, em vez de rejeitar builds novos com a mensagem fixa de 0.9.6.
+- **Configuração** — EMEET S600L USB somente no PC, DirectShow MJPEG 1280×720@30, rotação PC 0°, NX809J/API 36 com 0.9.7 (`versionCode=25`, SHA-256 `AB781980B80C385A7D0FF72467633A51333C4CF0499563907AE9D6C925EF759E`), SRT 30 ms por perna; OBS 33.0.3/obs-websocket 5.7.6, sessão 18 s.
+- **Resultado** — OBS recebeu a Media Source em `PLAYING`, ~30 FPS; seis amostras em memória foram 1280×720 com hashes distintos. Android registrou entrada, prévia, encoder e saída SRT aberta/em streaming. Nenhum erro fatal foi observado.
+- **Limites/limpeza** — A orientação não foi inspecionada visualmente nesta sessão; o resultado visual anterior a 0° continua documentado no 0.9.6. Não mediu latência física nem áudio. Nenhuma imagem, gravação ou áudio foi salvo; OBS e configurações temporárias foram restaurados; nenhuma regra de Firewall foi alterada.
+- **Progresso** — Nenhuma tarefa foi marcada; total **10/87**. Evidência: [round-trip físico 0.9.7](evidence/s600l_android_0.9.7_physical_roundtrip_2026-12-06.md).
+
+## Repetição do perfil de latência sintética — 2026-12-06
+
+- **30 ms, build 0.9.7 sem dica experimental** — Duas execuções deram 817 amostras estáveis agregadas (4–20 s), p50 **300,7 ms** e p95 **330,1 ms**. P50/p95 individuais: 298,8/366,8 ms e 302,7/316,2 ms.
+- **Comparação da dica do encoder** — A execução experimental `KEY_LATENCY=0` mediu 307,5/330,1 ms; não mostrou ganho de p50 e o p95 igualou o agregado 30 ms. A dica permanece fora do código.
+- **20 ms** — Uma execução a 20 ms deu p50/p95 estável **375,9/394,8 ms**, 506 IDs retornados versus 532 nos ensaios de 30 ms; buffer do player p50 205 ms. Perfil pior neste aparelho/rede. 25 ms continua pendente.
+- **Progresso** — Nenhuma tarefa foi marcada. Latência p95 continua acima da meta MVP de 250 ms e o total permanece **10/87**. Evidência: [comparação sintética recalibrada](evidence/synthetic_latency_profile_comparison_2026-12-06.md).
 
 ## Round-trip físico da S600L no Android 0.9.6 e OBS — 2026-12-06
 

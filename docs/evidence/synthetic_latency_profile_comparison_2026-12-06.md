@@ -25,9 +25,9 @@ No ensaio de 30 ms, `totalBufferedDuration` do player Android foi p50 133 ms / p
 
 O decoder selecionado foi `c2.qti.avc.decoder`, acelerado por hardware. Ele não anuncia suporte a `FEATURE_LowLatency`; por isso o app não forçou `KEY_LOW_LATENCY`. O buffer máximo do LoadControl foi reduzido a 120 ms, e a compensação não excede 1,10×.
 
-## Decisão e limites
+## Decisão e limites da comparação inicial (supersedida)
 
-30 ms por perna permanece o padrão do app e dos scripts. Neste build, 20 ms não reduziu a idade em relação a 30 ms; 40 e 60 ms foram aproximadamente 72 ms e 110 ms mais lentos no p50 estável. O atraso sintético estável de cerca de 0,81 s continua alto e não deve ser descrito como baixa latência adequada para uso final.
+Os resultados de 20/30/40/60 ms desta seção não devem orientar o perfil: o FFmpeg receptor ainda usava buffering padrão. A medição corrigida, repetida abaixo no 0.9.7, mantém 30 ms provisoriamente por ter ficado melhor que 20 ms; o p95 de 330 ms ainda excede a meta MVP de 250 ms.
 
 O APK medido é 0.9.6 (`versionCode=24`, SHA-256 `8AFFA39BCB803193B68CF948E1FBF8328C5483165D54EA17CF5F99BDA3A15B0D`), compilado, instalado e exercitado no NX809J/API 36. A medição não é da webcam física: a S600L foi validada separadamente no caminho PC → NX809J → FFmpeg e OBS.
 
@@ -39,6 +39,16 @@ A primeira versão do medidor deixava o FFmpeg receptor do retorno usar o buffer
 
 Uma execução corrigida, com SRT a 30 ms por perna, durou 24 s e pareou 531 IDs consecutivos (185–715) entre a origem e o retorno. O retorno começou depois da fonte sintética e sustentou aproximadamente 30 FPS. Idade dos quadros: p50 **311,6 ms** / p95 **468,0 ms** incluindo o começo; nos 404 samples entre 4 e 20 s, p50 **307,5 ms** / p95 **330,1 ms**. O p50 por janela de 4 s foi 284,0 / 295,8 / 313,4 / 313,1 ms. Essa é uma estimativa PC-origem→PC-retorno que inclui as duas pernas SRT e o processamento Android; não inclui exposição da webcam, OBS ou painel/display.
 
-Diagnósticos dessa execução: `totalBufferedDuration` Android p50 121 ms / p95 528 ms; buffer observado pelo LoadControl p50 113 ms / p95 116 ms. O decoder permaneceu `c2.qti.avc.decoder` por hardware e não declara `FEATURE_LowLatency`. A execução usou um APK experimental 0.9.6 que solicitava `MediaFormat.KEY_LATENCY=0` ao encoder (SHA-256 `EF9A9748C538FE995B1E4BA0F9E740086BAB13F37BC7B55C55C89B2453D2314`); os logs confirmam a solicitação, mas não confirmam que o codec a aplicou. A alteração foi retirada do código enquanto aguarda A/B. A comparação A/B com a variante sem a dica ainda está pendente de uma execução com o telefone desbloqueado; não atribuir a diferença à dica.
+Diagnósticos dessa execução: `totalBufferedDuration` Android p50 121 ms / p95 528 ms; buffer observado pelo LoadControl p50 113 ms / p95 116 ms. O decoder permaneceu `c2.qti.avc.decoder` por hardware e não declara `FEATURE_LowLatency`. A execução usou um APK experimental 0.9.6 que solicitava `MediaFormat.KEY_LATENCY=0` ao encoder (SHA-256 `EF9A9748C538FE995B1E4BA0F9E740086BAB13F37BC7B55C55C89B2453D2314`); os logs confirmam a solicitação, mas não confirmam que o codec a aplicou. A comparação subsequente está abaixo: o 0.9.7 sem a dica não mostrou ganho consistente perdido por removê-la, portanto a opção continua fora do código.
 
 O ensaio sintético não usou webcam, microfone, captura de tela ou gravação de mídia. O CSV e os logs ficaram em `%TEMP%` e não foram adicionados ao repositório. Nenhuma tarefa do plano foi marcada.
+
+## Perfil 30 ms repetido e comparação sem dica do encoder — 2026-12-06
+
+Com o APK 0.9.7 (`versionCode=25`) sem `MediaFormat.KEY_LATENCY`, duas execuções de 24 s a 30 ms por perna produziram 817 amostras entre 4–20 s: p50 agregado **300,7 ms**, p95 **330,1 ms**. Os resultados individuais foram p50/p95 **298,8/366,8 ms** e **302,7/316,2 ms**. As duas retornaram 532 IDs únicos e contínuos, aproximadamente 30 FPS.
+
+Uma execução com a dica experimental `KEY_LATENCY=0` (APK 0.9.6 experimental, hash já registrado acima) produziu p50/p95 **307,5/330,1 ms**; portanto, não mostrou ganho de p50 nem p95 contra o agregado de referência. A dica não está no código atual e não será adotada com essa evidência.
+
+Com o APK 0.9.7, uma execução a 20 ms por perna deu 383 amostras estáveis, p50 **375,9 ms** e p95 **394,8 ms**; retornou 506 IDs únicos, contra 532 a 30 ms. Buffer do player Android: p50 205 ms/p95 353 ms; LoadControl p50 112 ms/p95 116 ms. No aparelho e rede atuais, 20 ms piorou o atraso e reduziu quadros retornados. 30 ms permanece o perfil provisório; 25 ms e uma medição física de latência ainda faltam.
+
+Os ensaios não usaram webcam, áudio, captura da tela do telefone ou gravação. Os CSVs e logs ficaram em `%TEMP%`. Nenhuma tarefa foi marcada.
