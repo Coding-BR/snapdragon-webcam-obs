@@ -597,3 +597,10 @@ Detalhes sanitizados: [evidência de baixa latência e orientação](evidence/s6
 - **Limites** — Na leitura após instalar, o NX809J estava em `NotificationShade`, `mDreamingLockscreen=true`; o app não foi aberto. Não houve sessão SRT, processamento, câmera, áudio nem medição de latência. A webcam física permanece conectada somente ao PC. A execução com a tela visível e o teste da flag seguem pendentes.
 - **Progresso** — Nenhuma caixa foi marcada; total permanece **10/87**.
 - **Evidência detalhada** — [mudança, build e limites](evidence/android_visible_session_0.10.7_2026-12-06.md).
+
+# Aquisição reprodutível dos modelos faciais offline — 2026-12-06
+
+- **Aquisição e integridade** — `tools/fetch_face_landmarker_models.ps1` baixou o bundle oficial Face Landmarker float16/1 e validou tamanho e SHA-256 do bundle, os quatro nomes de membro e bytes/hashes dos quatro arquivos. Extraiu somente `face_detector.tflite`, `face_landmarks_detector.tflite` e `face_blendshapes.tflite`; o metadata geométrico foi verificado, mas não extraído. A segunda execução confirmou idempotência e preservou os mesmos hashes.
+- **Licença e conteúdo** — Os avisos associam cada peso ao cartão oficial e Apache 2.0. `LICENSE-2.0.txt` foi comparado com o texto publicado pela Apache, com igualdade após normalização de quebra de linha. O manifesto registra URL, tamanho/hash do bundle e tamanho/hash dos três pesos.
+- **Escopo** — Os pesos ficam fora de `app/src/main/assets`; não foram compilados no APK nem carregados em runtime. Não houve inferência, uso de imagem/rosto, webcam, stream, app ou telefone. Nenhuma tarefa foi marcada; `FACE-01` segue aberta e o total permanece **10/87**.
+- **Evidência detalhada** — [aquisição, proveniência e gates restantes](evidence/offline_face_models_runtime_audit_2026-12-06.md).

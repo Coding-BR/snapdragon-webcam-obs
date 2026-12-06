@@ -18,7 +18,7 @@
 
 ## Artefato oficial verificado
 
-Foi baixado para `%TEMP%` (fora do repositório e sem inclusão no APK) o bundle oficial [Face Landmarker float16/1](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task). O arquivo tem 3.758.596 bytes e SHA-256 `64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff`. A leitura do ZIP verificou estes membros:
+O bundle oficial [Face Landmarker float16/1](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) tem 3.758.596 bytes e SHA-256 `64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff`. O script [fetch_face_landmarker_models.ps1](../../tools/fetch_face_landmarker_models.ps1) baixa o bundle para `%TEMP%`, valida tamanho, hash, conjunto exato de membros e hash/tamanho de cada membro antes de extrair qualquer modelo. Ele extrai somente os três arquivos `.tflite` para [models/face_landmarker_float16_1](../../models/face_landmarker_float16_1), verifica idempotentemente os arquivos já existentes e grava o manifesto. Os arquivos versionados são conferidos abaixo:
 
 | Membro | Bytes | SHA-256 |
 | --- | ---: | --- |
@@ -27,7 +27,7 @@ Foi baixado para `%TEMP%` (fora do repositório e sem inclusão no APK) o bundle
 | `face_blendshapes.tflite` | 955.312 | `4f36dded049db18d76048567439b2a7f58f1daabc00d78bfe8f3ad396a2d2082` |
 | `geometry_pipeline_metadata_landmarks.binarypb` | 19.376 | `bdbcda96dfcb7da883da124aaa2c55dee49770d934f0fcc71747f8c21bdc75b4` |
 
-O SHA-256 identifica esse bundle exato, mas não prova por si só a licença de cada membro auxiliar; para o primeiro protótipo 2D, não depender da geometria 3D até fixar a proveniência/licença desse metadata. Os cartões oficiais declaram Apache 2.0 para os modelos documentados.
+O bundle de origem não é versionado. Os três modelos `.tflite` acima foram extraídos e versionados com o manifesto, os avisos e a licença Apache 2.0 baseada nos cartões oficiais dos modelos; o texto da licença incluído foi comparado byte a byte, após normalização de quebra de linha, com a publicação oficial Apache. O quarto membro, `geometry_pipeline_metadata_landmarks.binarypb` (19.376 bytes; SHA-256 `bdbcda96dfcb7da883da124aaa2c55dee49770d934f0fcc71747f8c21bdc75b4`), foi validado dentro do bundle, mas não foi extraído nem versionado porque sua proveniência e licença independente ainda não foram estabelecidas. Os modelos continuam fora dos assets Android e não são empacotados no APK.
 
 ## Runtime candidato
 
@@ -41,12 +41,12 @@ O app atual recebe quadros em `SurfaceTexture` e mantém o caminho de vídeo em 
 
 ## Próximos gates antes de aprovar
 
-1. Persistir os quatro arquivos do bundle oficial com os hashes acima e acompanhar licença de cada membro e `NOTICE`; verificar operadores e formas de tensor com um verificador local.
+1. Inspecionar localmente operadores, formas de tensor e entradas/saídas dos três modelos versionados; decidir se o metadata omitido é necessário e só incluí-lo após estabelecer sua licença/proveniência.
 2. Auditar LiteRT Android 2.4.1, dependências nativas/ABI e ausência de tráfego de telemetria/download do runtime; manter o processamento funcional offline.
-3. Implementar prova isolada de detecção → landmarks com frames sintéticos e imagens de validação licenciadas, sem incorporar modelos faciais de origem incerta ao APK.
+3. Implementar prova isolada de detecção → landmarks com frames sintéticos e imagens de validação licenciadas; ainda não copiar os pesos aos assets nem ao APK até validar tamanho, operadores e integração.
 4. Integrar processamento assíncrono com prazo máximo e associação ao PTS; manter fail-closed para saída protegida.
 5. Medir no NX809J e só então escolher CPU/GPU. A meta de streaming continua sendo avaliada em separado, pois o tempo de inferência não é a latência total.
 
 ## Resultado
 
-Auditoria documental e hash do bundle concluídos; nenhum modelo foi guardado no repositório/APK, nenhum rosto foi processado e nenhuma tarefa do checklist foi marcada. Ainda falta verificar operadores/formas dos tensores, provenance do metadata auxiliar, runtime e desempenho no telefone. `FACE-01` permanece aberto, total **10/87**.
+Auditoria documental, hash do bundle e versionamento dos três arquivos `.tflite` concluídos. O script de aquisição valida o artefato e seus membros e pode ser repetido sem sobrescrever conteúdo divergente. Nenhum modelo foi incluído no APK, nenhum rosto foi processado e nenhuma tarefa do checklist foi marcada. Ainda faltam inspecionar operadores/formas dos tensores, resolver a proveniência do metadata auxiliar, integrar/auditar o runtime e medir desempenho no telefone. `FACE-01` permanece aberto, total **10/87**.
