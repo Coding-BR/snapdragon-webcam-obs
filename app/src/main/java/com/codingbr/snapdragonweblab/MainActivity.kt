@@ -18,6 +18,7 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
+import android.view.WindowManager
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -428,6 +429,7 @@ class MainActivity : Activity() {
         runtimeDiagnosticsSampler.close()
         cancelInputReconnect()
         outputConnectionRequested = false
+        syncKeepScreenOn()
         outputGeneration++
         cancelOutputReconnect()
         val activeStreamer = outputStreamer
@@ -858,6 +860,7 @@ class MainActivity : Activity() {
             return
         }
         inputConnectionRequested = true
+        syncKeepScreenOn()
         inputReconnectAttempts = 0
         activeInputEndpoint = candidate
         cancelInputReconnect()
@@ -872,6 +875,7 @@ class MainActivity : Activity() {
         if (uri.scheme !in SUPPORTED_INPUT_SCHEMES || uri.port !in 1..65535 || !isLocalHost(host)) {
             status.text = "Informe um endereço SRT ou RTSP privado do PC"
             inputConnectionRequested = false
+            syncKeepScreenOn()
             activeInputEndpoint = null
             cancelInputReconnect()
             return
@@ -880,6 +884,7 @@ class MainActivity : Activity() {
         if (uri.scheme == "srt" && mode != "caller") {
             status.text = "Use o PC como listener e o telefone como caller"
             inputConnectionRequested = false
+            syncKeepScreenOn()
             activeInputEndpoint = null
             cancelInputReconnect()
             return
@@ -890,6 +895,7 @@ class MainActivity : Activity() {
             status.text = "Preparando o compositor de vídeo; tente novamente em instantes"
             if (!isRetry) {
                 inputConnectionRequested = false
+                syncKeepScreenOn()
                 activeInputEndpoint = null
             }
             return
@@ -958,6 +964,7 @@ class MainActivity : Activity() {
             clearMediaItems()
         }
         stopOutput()
+        syncKeepScreenOn()
         frameBridge.resetFpsWindow()
         status.text = "Desconectado"
         inputFps = 0.0
@@ -973,6 +980,7 @@ class MainActivity : Activity() {
         if (!inputConnectionRequested || inputReconnectRunnable != null) return
         if (inputReconnectAttempts >= RECONNECT_DELAYS_MS.size) {
             inputConnectionRequested = false
+            syncKeepScreenOn()
             runtimeDiagnosticsSampler.stop()
             runtimeDiagnosticsSummary = "Recursos do telefone: amostragem parada"
             status.text = "Reconexão automática esgotada · toque Conectar para tentar novamente"
@@ -1017,6 +1025,14 @@ class MainActivity : Activity() {
             "Contadores de perda/retransmissão vêm do SRT; latência ponta a ponta precisa de medidor externo."
         }
         metrics.text = "Resolução recebida: $resolution\nFPS fonte: $sourceFps · decodificados EGL: $fps · saída configurada: $outputFps\nQuadros na ponte EGL: $inputFramesDecoded · prévia: $previewFramesSubmitted · encoder: $outputFramesSubmitted\nPTS repetidos/retrocedidos ignorados no encoder: $nonMonotonicTimestampDrops\n$inputSrtMetricsSummary\n$outputSrtMetricsSummary\n$inputCountersNote\n$timing\n$runtimeDiagnosticsSummary"
+    }
+
+    private fun syncKeepScreenOn() {
+        if (inputConnectionRequested || outputConnectionRequested) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
     }
 
     private fun resolveOutputFrameRate(): Int = inputNominalFrameRate
@@ -1171,6 +1187,7 @@ class MainActivity : Activity() {
         }
         outputGeneration++
         outputConnectionRequested = true
+        syncKeepScreenOn()
         outputReconnectAttempts = 0
         activeOutputEndpoint = candidate
         outputWaitingForInput = false
@@ -1187,7 +1204,10 @@ class MainActivity : Activity() {
         val mode = uri.getQueryParameter("mode")?.lowercase()
         if (uri.scheme != "srt" || uri.port !in 1..65535 || !isLocalHost(host) || mode != null && mode != "caller") {
             outputStatus.text = "Informe o IP privado do PC e use mode=caller"
-            if (isRetry || outputStreamer == null) outputConnectionRequested = false
+            if (isRetry || outputStreamer == null) {
+                outputConnectionRequested = false
+                syncKeepScreenOn()
+            }
             return
         }
         if (!isRetry) activeOutputEndpoint = raw
@@ -1198,6 +1218,7 @@ class MainActivity : Activity() {
             } else {
                 if (outputStreamer == null) {
                     outputConnectionRequested = false
+                    syncKeepScreenOn()
                 } else {
                     outputWaitingForInput = true
                 }
@@ -1388,6 +1409,7 @@ class MainActivity : Activity() {
         if (!outputConnectionRequested || outputReconnectRunnable != null) return
         if (outputReconnectAttempts >= RECONNECT_DELAYS_MS.size) {
             outputConnectionRequested = false
+            syncKeepScreenOn()
             outputWaitingForInput = false
             outputStatus.text = "Reconexão do retorno esgotada · toque Iniciar retorno para tentar novamente"
             recordDebugSrtEvent("output_reconnect_exhausted reason=$reason")
@@ -1432,6 +1454,7 @@ class MainActivity : Activity() {
     private fun stopOutput() {
         outputGeneration++
         outputConnectionRequested = false
+        syncKeepScreenOn()
         outputReconnectAttempts = 0
         outputWaitingForInput = false
         activeOutputEndpoint = null

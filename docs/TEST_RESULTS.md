@@ -589,3 +589,11 @@ Detalhes sanitizados: [evidência de baixa latência e orientação](evidence/s6
 - **Smoke test sintético** — Windows PowerShell 5.1 executou eventos artificiais de conexão e estatística SRT, produzindo duas linhas correlacionadas e uma amostra de entrada. As asserções confirmaram pedido/recepção/peer em 30 ms, TSBPD em 30 ms, fila em 8 ms e idade próxima de 240 ms; o CSV do resumo também preservou TSBPD. A leitura UTF-8 do script foi mantida compatível com PowerShell 5.1. Nenhum APK, stream, telefone, webcam, áudio ou mídia foi usado.
 - **Limites/progresso** — O parser foi exercitado com campos conhecidos; a nova telemetria ainda precisa ser confirmada num stream sintético real pelo NX809J. Nenhuma caixa foi marcada; total permanece **10/87**.
 - **Evidência detalhada** — [protocolo, campos e interpretação](evidence/srt_negotiated_latency_2026-12-06.md).
+
+## Sessão Android visível — Android 0.10.7 — 2026-12-06
+
+- **Implementação** — A Activity chama `FLAG_KEEP_SCREEN_ON` enquanto entrada ou retorno está solicitado. A flag é removida ao desconectar, ao falhar a inicialização e quando a sequência de reconexões se esgota. A documentação Android limita o efeito à janela visível; não foi implementado serviço de foreground.
+- **Build/instalação** — `:app:assembleDebug` passou para `versionName=0.10.7`, `versionCode=35`. APK de 24.937.015 bytes, SHA-256 `482B531C9DC94543818847E8EF83D8C0E2584463FB96EF84E4D77EF7DFA9EFD6`. `adb install -r -d` retornou `Success`; `dumpsys package` confirmou `versionCode=35`, `versionName=0.10.7`.
+- **Limites** — Na leitura após instalar, o NX809J estava em `NotificationShade`, `mDreamingLockscreen=true`; o app não foi aberto. Não houve sessão SRT, processamento, câmera, áudio nem medição de latência. A webcam física permanece conectada somente ao PC. A execução com a tela visível e o teste da flag seguem pendentes.
+- **Progresso** — Nenhuma caixa foi marcada; total permanece **10/87**.
+- **Evidência detalhada** — [mudança, build e limites](evidence/android_visible_session_0.10.7_2026-12-06.md).
