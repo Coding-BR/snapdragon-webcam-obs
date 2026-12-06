@@ -482,5 +482,11 @@ Detalhes sanitizados: [evidência de baixa latência e orientação](evidence/s6
 - **Implementação** — A ponte EGL calcula, por janela de aproximadamente 1 s, a diferença absoluta entre o intervalo de chegada de quadros decodificados e o intervalo de seus PTS (`|Δ chegada − Δ PTS|`). A interface e `srt_diagnostics.log` exibem p50/p95/p99, separados do tempo de atualização da textura e das submissões EGL. A amostra é limitada a 256 valores e descarta intervalos inválidos ou maiores que 2 s.
 - **Interpretação** — Mede variação de cadência depois do player/decoder. Inclui fila do player, escalonamento e decodificação; não isola jitter de pacotes nem latência unidirecional da rede. Compare com perdas/retransmissões/RTT SRT e com a variação da idade de quadro que o agente Windows mede no retorno. O catch-up do player pode alterar a cadência observada.
 - **Build** — `:app:assembleDebug` passou para `versionName=0.10.3`, `versionCode=31`. APK SHA-256 `49ECF08230399C866C6E82DAEFAA961BEB1F173EC36A09025A35E0A617F0E9BD` (24.789.567 bytes).
-- **Validação pendente** — Nenhum fluxo foi iniciado nesta etapa. O telefone ainda usa `0.10.1`/code 29 porque a atualização 0.10.2 não coube na instalação interna; esta leitura ainda não foi observada no aparelho. Dados e cache não foram apagados.
+- **Validação na primeira tentativa** — Nenhum fluxo foi iniciado e a atualização 0.10.2 havia falhado por espaço. A build 0.10.3 foi instalada depois, conforme a seção seguinte; a leitura de cadência ainda não foi observada em runtime. Dados e cache não foram apagados.
 - **Progresso** — Nenhuma caixa foi marcada; total permanece **10/87**. A métrica de rede e o fluxo ponta a ponta seguem sem nova validação física.
+
+## Instalação do Android 0.10.3 no NX809J — 2026-12-06
+
+- **Instalação** — `adb install -r -d app/build/outputs/apk/debug/app-debug.apk` retornou `Success`. `dumpsys package` confirmou `versionName=0.10.3`, `versionCode=31`; o pacote substituiu a versão anterior sem limpar dados/cache.
+- **Estado do aparelho** — A tela continua bloqueada (`NotificationShade`, `mDreamingLockscreen=true`). Não iniciei o app nem abri sessão SRT/webcam; portanto a nova métrica de cadência ainda não foi observada em runtime. O telefone agora tem a build 0.10.3 instalada.
+- **Progresso** — Nenhuma caixa foi marcada; total permanece **10/87**.
