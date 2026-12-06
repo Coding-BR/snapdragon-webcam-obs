@@ -17,9 +17,9 @@
 
 ## Limites e limpeza
 
-- A rotação configurada foi 0°, mas este ensaio não fez inspeção visual da orientação. A confirmação visual anterior permanece a evidência do build 0.9.6 em [orientação física](s600l_android_0.9.6_orientation_fix_2026-12-06.md).
+- Neste ensaio original, a orientação não foi inspecionada. Um reteste físico posterior no mesmo build 0.9.7, com rotação 0°, inspecionou uma amostra de retorno no OBS e a imagem estava em pé; a inversão relatada pelo usuário não foi reproduzida. A evidência anterior do build 0.9.6 está em [orientação física](s600l_android_0.9.6_orientation_fix_2026-12-06.md).
 - O ensaio não mediu latência física nem áudio sincronizado. A webcam nunca foi conectada ao telefone.
-- As amostras só foram examinadas em memória para dimensões e hashes. Nenhuma imagem, vídeo ou áudio foi salvo. OBS encerrou, cena/configuração temporárias foram restauradas e nenhuma regra de Firewall foi alterada.
+- O reteste de orientação consultou uma amostra visual local do retorno apenas para inspeção; nenhum vídeo ou áudio foi gravado e a amostra não foi adicionada ao Git. O OBS encerrou, cena/configuração temporárias foram restauradas e nenhuma regra de Firewall foi alterada.
 - Logs sanitizados ficaram em `%TEMP%\snapdragon-obs-roundtrip-40574e5f7f2d4247ae1efd9fb5e1a651`; nenhum log bruto foi adicionado ao Git.
 
 Nenhuma tarefa do plano foi marcada; o total permanece 10/87.

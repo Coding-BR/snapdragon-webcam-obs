@@ -366,7 +366,7 @@ Detalhes sanitizados: [evidência de baixa latência e orientação](evidence/s6
 - **Harness** — `tools/obs_synthetic_roundtrip.ps1` agora confere a versão instalada contra `versionName` e `versionCode` do Gradle, em vez de rejeitar builds novos com a mensagem fixa de 0.9.6.
 - **Configuração** — EMEET S600L USB somente no PC, DirectShow MJPEG 1280×720@30, rotação PC 0°, NX809J/API 36 com 0.9.7 (`versionCode=25`, SHA-256 `AB781980B80C385A7D0FF72467633A51333C4CF0499563907AE9D6C925EF759E`), SRT 30 ms por perna; OBS 33.0.3/obs-websocket 5.7.6, sessão 18 s.
 - **Resultado** — OBS recebeu a Media Source em `PLAYING`, ~30 FPS; seis amostras em memória foram 1280×720 com hashes distintos. Android registrou entrada, prévia, encoder e saída SRT aberta/em streaming. Nenhum erro fatal foi observado.
-- **Limites/limpeza** — A orientação não foi inspecionada visualmente nesta sessão; o resultado visual anterior a 0° continua documentado no 0.9.6. Não mediu latência física nem áudio. Nenhuma imagem, gravação ou áudio foi salvo; OBS e configurações temporárias foram restaurados; nenhuma regra de Firewall foi alterada.
+- **Limites/limpeza** — Esta sessão original não inspecionou a orientação. Um reteste visual físico posterior no 0.9.7, com 0°, confirmou a imagem em pé no retorno do OBS; a inversão relatada não foi reproduzida. Latência física e áudio ainda não foram medidos. O reteste consultou uma única amostra visual local, sem gravar vídeo/áudio nem adicionar imagem ao Git; OBS e configurações temporárias foram restaurados.
 - **Progresso** — Nenhuma tarefa foi marcada; total **10/87**. Evidência: [round-trip físico 0.9.7](evidence/s600l_android_0.9.7_physical_roundtrip_2026-12-06.md).
 
 ## Repetição do perfil de latência sintética — 2026-12-06
@@ -404,3 +404,11 @@ Detalhes sanitizados: [evidência de baixa latência e orientação](evidence/s6
 - **Resultado** — 531 IDs únicos retornados. Recorte estável 4–20 s: 400 amostras, p50/p95 **311,9/338,8 ms**; ensaio completo: **317,4/446,5 ms**. A janela inicial teve p95 509,6 ms. O buffer chegou a 709 ms, o player acelerou uma vez para 1,10× e retornou a 1,0× quando caiu a 91 ms. Sem erro do player; `read_failed` ocorreu após o limite normal do ensaio encerrar o emissor.
 - **Decisão** — Contra 0.9.7 a 30 ms (p50/p95 estáveis 300,7/330,1 ms), a variante piorou p50 em 11,2 ms e p95 em 8,7 ms. Descartada; código e NX809J restaurados a 0.9.7, SHA-256 `AB781980B80C385A7D0FF72467633A51333C4CF0499563907AE9D6C925EF759E`.
 - **Progresso** — Nenhuma caixa marcada; total **10/87**. A meta MVP p95 ≤250 ms segue aberta. Evidência: [experimentos sintéticos de latência](evidence/synthetic_latency_profile_comparison_2026-12-06.md).
+
+## Reteste físico da orientação — 2026-12-06
+
+- **Fluxo** — EMEET S600L ligada somente por USB ao PC; PC → NX809J 0.9.7 → OBS, DirectShow MJPEG 1280×720@30, rotação 0°, SRT 30 ms por perna. Dois ensaios de 18 s confirmaram `PLAYING`, 6/6 hashes únicos, ~30 FPS, resolução 1280×720 e entrada/prévia/encoder/saída Android ativos.
+- **Inspeção** — Uma amostra posterior ao aquecimento do fluxo, consultada localmente do OBS, mostrou o cenário e a pessoa na posição vertical. A inversão reportada pelo usuário não foi reproduzida; nenhum 180° foi aplicado. As transformações salvas nas coleções OBS disponíveis também não tinham rotação ou escala invertida.
+- **Decisão** — Manter o padrão PC em 0°. Se o usuário ainda vê inversão, o próximo diagnóstico é observar a execução normal do agente PC e a fonte/canvas ativa, pois o teste de round-trip isolado não reproduziu o problema.
+- **Privacidade/limites** — Não houve gravação de vídeo/áudio. Uma imagem PNG de inspeção ficou temporariamente em `%TEMP%`, não foi adicionada ao Git e sua remoção foi bloqueada pela revisão automática. Latência física não foi medida.
+- **Progresso** — Nenhuma caixa marcada; total **10/87**.
