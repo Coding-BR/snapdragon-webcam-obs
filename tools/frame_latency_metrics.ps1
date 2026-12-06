@@ -1,4 +1,4 @@
-function Add-FrameDelayVariation {
+﻿function Add-FrameDelayVariation {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)]
@@ -44,6 +44,7 @@ function Get-SrtDiagnosticSamples {
         $retransmitted = 0L
         $dropped = 0L
         $buffer = 0
+        $tsbpdDelay = $null
         $timestamp = 0L
         if (-not [long]::TryParse($event.Groups['timestamp'].Value, [ref]$timestamp) -or
             -not $fields.ContainsKey('rate_mbps') -or
@@ -54,6 +55,12 @@ function Get-SrtDiagnosticSamples {
             -not [long]::TryParse($fields['dropped_packets_total'], [ref]$dropped) -or
             -not [int]::TryParse($fields['buffer_ms'], [ref]$buffer)) {
             continue
+        }
+        if ($fields.ContainsKey('tsbpd_delay_ms')) {
+            $parsedTsbpdDelay = 0
+            if ([int]::TryParse($fields['tsbpd_delay_ms'], [ref]$parsedTsbpdDelay)) {
+                $tsbpdDelay = $parsedTsbpdDelay
+            }
         }
 
         $variation = $null
@@ -74,6 +81,7 @@ function Get-SrtDiagnosticSamples {
             RetransmittedPacketsTotal = $retransmitted
             DroppedPacketsTotal = $dropped
             BufferMs = $buffer
+            TsbpdDelayMs = $tsbpdDelay
         })
     }
     return $samples.ToArray()
@@ -82,6 +90,7 @@ function Get-SrtDiagnosticSamples {
 function Get-FrameLatencyPercentile {
     param(
         [Parameter(Mandatory = $true)]
+        [AllowEmptyCollection()]
         [double[]]$Values,
         [Parameter(Mandatory = $true)]
         [double]$Percentile
@@ -137,14 +146,24 @@ function Write-SrtDiagnosticSummary {
         $rttValues = [double[]]@($rows | ForEach-Object { $_.RttMs })
         $variationValues = [double[]]@($rows | Where-Object { $null -ne $_.RttVariationEwmaMs } | ForEach-Object { [double]$_.RttVariationEwmaMs })
         $bufferValues = [double[]]@($rows | ForEach-Object { [double]$_.BufferMs })
+        $tsbpdValues = [double[]]@($rows | Where-Object { $null -ne $_.TsbpdDelayMs } | ForEach-Object { [double]$_.TsbpdDelayMs })
         $rateValues = [double[]]@($rows | ForEach-Object { $_.RateMbps })
         $lossIncrements = Get-SrtCounterIncrements -Samples $rows -PropertyName 'LostPacketsTotal'
         $retransmitIncrements = Get-SrtCounterIncrements -Samples $rows -PropertyName 'RetransmittedPacketsTotal'
         $dropIncrements = Get-SrtCounterIncrements -Samples $rows -PropertyName 'DroppedPacketsTotal'
+        $variationSummary = 'unavailable'
+        if ($variationValues.Count) {
+            $variationSummary = ('{0:F2}/{1:F2}' -f (Get-FrameLatencyPercentile $variationValues 0.50), (Get-FrameLatencyPercentile $variationValues 0.95))
+        }
+        $bufferSummary = ('{0:F0}/{1:F0}' -f (Get-FrameLatencyPercentile $bufferValues 0.50), (Get-FrameLatencyPercentile $bufferValues 0.95))
+        $tsbpdSummary = 'unavailable'
+        if ($tsbpdValues.Count) {
+            $tsbpdSummary = ('{0:F0}/{1:F0}' -f (Get-FrameLatencyPercentile $tsbpdValues 0.50), (Get-FrameLatencyPercentile $tsbpdValues 0.95))
+        }
 
         $summaryFormat = (
-            "Android SRT {0} (n={1}): RTT p50/p95={2:F2}/{3:F2} ms; RTT-sample variation EWMA p50/p95={4:F2}/{5:F2} ms; " +
-            "socket queue p50/p95={6:F0}/{7:F0} ms; rate p50={8:F2} Mb/s; loss/retransmit/drop increments={9}/{10}/{11}. " +
+            "Android SRT {0} (n={1}): RTT p50/p95={2:F2}/{3:F2} ms; RTT-sample variation EWMA p50/p95={4} ms; " +
+            "socket queue p50/p95={5} ms; TSBPD delay p50/p95={6} ms; rate p50={7:F2} Mb/s; loss/retransmit/drop increments={8}/{9}/{10}. " +
             'The EWMA compares one-second smoothed RTT samples; it is not packet jitter.'
         )
         $summaryValues = @(
@@ -152,10 +171,9 @@ function Write-SrtDiagnosticSummary {
             $rows.Count,
             (Get-FrameLatencyPercentile $rttValues 0.50),
             (Get-FrameLatencyPercentile $rttValues 0.95),
-            (Get-FrameLatencyPercentile $variationValues 0.50),
-            (Get-FrameLatencyPercentile $variationValues 0.95),
-            (Get-FrameLatencyPercentile $bufferValues 0.50),
-            (Get-FrameLatencyPercentile $bufferValues 0.95),
+            $variationSummary,
+            $bufferSummary,
+            $tsbpdSummary,
             (Get-FrameLatencyPercentile $rateValues 0.50),
             $lossIncrements,
             $retransmitIncrements,
@@ -318,6 +336,8 @@ function Write-AndroidPcClockCorrelation {
             $metric = 'frame_timing'
         } elseif ($eventName -eq 'srt_input_stats' -or $eventName -eq 'srt_output_stats') {
             $metric = $eventName
+        } elseif ($eventName -eq 'caller_connected') {
+            $metric = 'srt_input_connection'
         } elseif ($fields -match '(?:^|\s)player_buffered_duration_ms=') {
             $metric = 'player_buffer'
         } else {
@@ -369,6 +389,10 @@ function Write-AndroidPcClockCorrelation {
             RttMs = if ($fieldValues.ContainsKey('rtt_ms')) { $fieldValues['rtt_ms'] } else { '' }
             RttVariationEwmaMs = if ($fieldValues.ContainsKey('rtt_variation_ewma_ms')) { $fieldValues['rtt_variation_ewma_ms'] } else { '' }
             SocketBufferMs = if ($fieldValues.ContainsKey('buffer_ms')) { $fieldValues['buffer_ms'] } else { '' }
+            RequestedSrtLatencyMs = if ($fieldValues.ContainsKey('requested_latency_ms')) { $fieldValues['requested_latency_ms'] } else { '' }
+            NegotiatedReceiverLatencyMs = if ($fieldValues.ContainsKey('negotiated_receiver_latency_ms')) { $fieldValues['negotiated_receiver_latency_ms'] } else { '' }
+            NegotiatedPeerLatencyMs = if ($fieldValues.ContainsKey('negotiated_peer_latency_ms')) { $fieldValues['negotiated_peer_latency_ms'] } else { '' }
+            TsbpdDelayMs = if ($fieldValues.ContainsKey('tsbpd_delay_ms')) { $fieldValues['tsbpd_delay_ms'] } else { '' }
             LostPacketsTotal = if ($fieldValues.ContainsKey('lost_packets_total')) { $fieldValues['lost_packets_total'] } else { '' }
             RetransmittedPacketsTotal = if ($fieldValues.ContainsKey('retransmitted_packets_total')) { $fieldValues['retransmitted_packets_total'] } else { '' }
             DroppedPacketsTotal = if ($fieldValues.ContainsKey('dropped_packets_total')) { $fieldValues['dropped_packets_total'] } else { '' }
@@ -379,7 +403,7 @@ function Write-AndroidPcClockCorrelation {
     if ($rows.Count) {
         $rows | Export-Csv -NoTypeInformation -Delimiter ';' -Encoding UTF8 $CsvPath
     } else {
-        Set-Content -LiteralPath $CsvPath -Value 'Metric;AndroidEpochMs;AndroidElapsedRealtimeNs;PcElapsedSeconds;ClockUncertaintyMs;NearbyWindowSeconds;NearbyAgeSampleCount;NearbyAgeP50Ms;NearbyAgeP95Ms;PlayerBufferedDurationMs;LoadControlBufferedMs;RttMs;RttVariationEwmaMs;SocketBufferMs;LostPacketsTotal;RetransmittedPacketsTotal;DroppedPacketsTotal;RawFields' -Encoding UTF8
+        Set-Content -LiteralPath $CsvPath -Value 'Metric;AndroidEpochMs;AndroidElapsedRealtimeNs;PcElapsedSeconds;ClockUncertaintyMs;NearbyWindowSeconds;NearbyAgeSampleCount;NearbyAgeP50Ms;NearbyAgeP95Ms;PlayerBufferedDurationMs;LoadControlBufferedMs;RttMs;RttVariationEwmaMs;SocketBufferMs;RequestedSrtLatencyMs;NegotiatedReceiverLatencyMs;NegotiatedPeerLatencyMs;TsbpdDelayMs;LostPacketsTotal;RetransmittedPacketsTotal;DroppedPacketsTotal;RawFields' -Encoding UTF8
     }
 
     $uncertaintyBoundMs = [Math]::Max([double]$StartCalibration.UncertaintyMs, [double]$EndCalibration.UncertaintyMs) + 1.0

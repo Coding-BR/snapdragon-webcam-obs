@@ -6,6 +6,8 @@ A entrada SRT do app usa `latency=30000` na URL, unidade em microssegundos. O `S
 
 Isso ainda não substituía uma leitura do valor efetivamente negociado no socket durante a sessão. O app agora registra, após a conexão, o valor solicitado pela URL e os valores retornados por `SockOpt.RCVLATENCY` e `SockOpt.PEERLATENCY`. Também expõe `Stats.msRcvTsbPdDelay`/`msSndTsbPdDelay` como `tsbpd_delay_ms`, mantendo `buffer_ms` como métrica separada da fila SRT. A latência não foi reduzida nem outro parâmetro de transporte foi alterado.
 
+O harness Windows também foi atualizado para preservar `requested_latency_ms`, `negotiated_receiver_latency_ms`, `negotiated_peer_latency_ms` e `tsbpd_delay_ms` em colunas explícitas no `android_pc_clock_correlation.csv`, e TSBPD em `srt_link_samples.csv`. Os resumos por direção incluem p50/p95 do atraso TSBPD. Um smoke test no Windows PowerShell 5.1 com eventos artificiais confirmou que pedido, negociação, TSBPD, fila e idade correlacionada chegam às duas saídas CSV; uma execução curta sem amostra de variação RTT também termina normalmente.
+
 ## Como interpretar após uma execução
 
 - `requested_latency_ms` é o pedido produzido a partir da URL local.

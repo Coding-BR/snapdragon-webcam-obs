@@ -582,3 +582,10 @@ Detalhes sanitizados: [evidência de baixa latência e orientação](evidence/s6
 - **Limites** — O NX809J permaneceu em `NotificationShade`, `mDreamingLockscreen=true`, `Dozing`; o app não foi aberto e nenhum stream, webcam, áudio ou captura foi iniciado. Assim, a implementação compila e foi instalada, mas os valores negociados/TSBPD ainda precisam ser confirmados dinamicamente após desbloqueio. A câmera externa continua conectada somente ao PC.
 - **Progresso** — Nenhuma caixa foi marcada; total permanece **10/87**. O teste seguinte deve usar primeiro fonte sintética para comparar pedido, valores negociados, TSBPD, fila SRT, buffer do player e idade dos quadros no CSV correlacionado.
 - **Evidência detalhada** — [auditoria do protocolo e interpretação das novas métricas](evidence/srt_negotiated_latency_2026-12-06.md).
+
+## Harness das métricas SRT negociadas — 2026-12-06
+
+- **Implementação** — `frame_latency_metrics.ps1` agora classifica o evento de conexão como `srt_input_connection` e exporta latência pedida, latências de recepção/peer, TSBPD e fila como colunas estruturadas em `android_pc_clock_correlation.csv`. `srt_link_samples.csv` inclui `TsbpdDelayMs`, e o resumo exibe p50/p95 do atraso TSBPD. O resumo tolera uma sessão curta sem amostras suficientes para a variação EWMA.
+- **Smoke test sintético** — Windows PowerShell 5.1 executou eventos artificiais de conexão e estatística SRT, produzindo duas linhas correlacionadas e uma amostra de entrada. As asserções confirmaram pedido/recepção/peer em 30 ms, TSBPD em 30 ms, fila em 8 ms e idade próxima de 240 ms; o CSV do resumo também preservou TSBPD. A leitura UTF-8 do script foi mantida compatível com PowerShell 5.1. Nenhum APK, stream, telefone, webcam, áudio ou mídia foi usado.
+- **Limites/progresso** — O parser foi exercitado com campos conhecidos; a nova telemetria ainda precisa ser confirmada num stream sintético real pelo NX809J. Nenhuma caixa foi marcada; total permanece **10/87**.
+- **Evidência detalhada** — [protocolo, campos e interpretação](evidence/srt_negotiated_latency_2026-12-06.md).
