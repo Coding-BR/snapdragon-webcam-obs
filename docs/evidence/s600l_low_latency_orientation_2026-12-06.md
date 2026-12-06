@@ -22,7 +22,7 @@ Ensaio integrado de 18 s PC → Android → OBS com o padrão `NX809J frame N`, 
 - PTS visível no padrão: `00:00:15.233` (frame 456 a 30 FPS).
 - Idade estimada do quadro: `(23.709 − 08.320) − 15.233 = 0.156 s`, aproximadamente **156 ms**.
 
-O contador de teste estava na orientação correta no OBS. O cálculo mede o fluxo sintético desde a abertura da entrada; não mede o instante de exposição do sensor S600L nem o atraso da captura DirectShow antes da criação do quadro sintético. A amostragem OBS e os relógios introduzem incerteza, de pelo menos um quadro (~33 ms) mais a latência da requisição.
+O contador de teste estava na orientação correta no OBS. O cálculo mede o fluxo sintético desde a abertura da entrada; não mede o instante de exposição do sensor S600L nem o atraso da captura DirectShow antes da criação do quadro sintético. Os relógios PC e Android não foram calibrados por uma fonte comum, então 156 ms é somente uma estimativa nominal, não uma medição precisa. A amostragem OBS introduz incerteza adicional, incluindo ao menos um quadro (~33 ms) e a latência da requisição.
 
 ## S600L física
 
