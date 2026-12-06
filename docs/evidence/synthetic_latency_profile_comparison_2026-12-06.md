@@ -49,6 +49,20 @@ Com o APK 0.9.7 (`versionCode=25`) sem `MediaFormat.KEY_LATENCY`, duas execuçõ
 
 Uma execução com a dica experimental `KEY_LATENCY=0` (APK 0.9.6 experimental, hash já registrado acima) produziu p50/p95 **307,5/330,1 ms**; portanto, não mostrou ganho de p50 nem p95 contra o agregado de referência. A dica não está no código atual e não será adotada com essa evidência.
 
-Com o APK 0.9.7, uma execução a 20 ms por perna deu 383 amostras estáveis, p50 **375,9 ms** e p95 **394,8 ms**; retornou 506 IDs únicos, contra 532 a 30 ms. Buffer do player Android: p50 205 ms/p95 353 ms; LoadControl p50 112 ms/p95 116 ms. No aparelho e rede atuais, 20 ms piorou o atraso e reduziu quadros retornados. 30 ms permanece o perfil provisório; 25 ms e uma medição física de latência ainda faltam.
+Com o APK 0.9.7, uma execução a 20 ms por perna deu 383 amostras estáveis, p50 **375,9 ms** e p95 **394,8 ms**; retornou 506 IDs únicos, contra 532 a 30 ms. Buffer do player Android: p50 205 ms/p95 353 ms; LoadControl p50 112 ms/p95 116 ms. No aparelho e rede atuais, 20 ms piorou o atraso e reduziu quadros retornados. 30 ms permanece o perfil provisório.
 
 Os ensaios não usaram webcam, áudio, captura da tela do telefone ou gravação. Os CSVs e logs ficaram em `%TEMP%`. Nenhuma tarefa foi marcada.
+
+## Perfil 25 ms repetido — 2026-12-06
+
+Com o APK 0.9.7, duas execuções de 24 s a 25 ms por perna produziram 407 amostras estáveis cada, no intervalo 4–20 s. A primeira deu p50/p95 **292,1/301,1 ms**; a segunda, **304,1/333,3 ms**. As 814 amostras combinadas deram **296,1/329,6 ms**, praticamente iguais às 817 amostras de referência a 30 ms (**300,7/330,1 ms**). O pequeno ganho agregado a 25 ms não se repetiu em ambas as execuções, então não justifica trocar o padrão de 30 ms. 20 ms continua claramente pior neste aparelho/rede.
+
+O início continuou variável: nos primeiros 4 s, p95 foi 391,8 e 391,6 ms; depois, as janelas estáveis ficaram entre p95 294,7 e 336,6 ms. Em snapshots do app, o p95 da atualização da textura ficou abaixo de 0,8 ms; a submissão EGL ao encoder e à prévia ficou perto de 1,1 ms. Esses trechos do compositor não explicam os ~300 ms ponta a ponta. `totalBufferedDuration` do player foi p50/p95 128/372 ms e 120/374 ms; o LoadControl ficou 111/117 ms e 110/117 ms. O teste experimental de buffer mais baixo está registrado abaixo.
+
+O teste foi sintético PC → NX809J → PC, com marcador de quadro e relógio monotônico do PC; não mediu exposição da S600L, renderização do OBS nem display. Não usou webcam, áudio, captura da tela do telefone ou gravação de mídia. Logs e CSVs permaneceram em `%TEMP%`. Nenhuma tarefa foi marcada; a meta MVP p95 ≤250 ms continua aberta.
+
+## Experimento de buffer Android reduzido — 2026-12-06
+
+O APK experimental 0.9.8 (`versionCode=26`, SHA-256 `63146830650E17102CFC73BAF9E5F26DCB87FD594FF74744E567A9688B7EA38D`) reduziu o teto do LoadControl de 120 para 60 ms, o buffer inicial de 50 para 20 ms e o de retomada de 100 para 40 ms. Uma medição sintética de 24 s a 30 ms por perna ficou instável: 328 amostras entre 4–20 s tiveram p50 **485,4 ms** e p95 **693,4 ms**; houve uma janela 4–8 s com apenas 7 amostras, e o Android registrou `ERROR_CODE_FAILED_RUNTIME_CHECK` seguido de reconexão. O medidor coletou 382 quadros de retorno, mas somente 326 IDs únicos pareados. `totalBufferedDuration` foi p50/p95 163/519 ms; LoadControl 56/61 ms.
+
+A alteração reduziu o buffer observado pelo LoadControl, mas aumentou o atraso real e provocou falha/reconexão. A variante foi descartada; o código e o NX809J foram restaurados ao 0.9.7 (`versionCode=25`, SHA-256 `AB781980B80C385A7D0FF72467633A51333C4CF0499563907AE9D6C925EF759E`), com o limite de 120/50/100 ms. Não usar 0.9.8 como build de referência.

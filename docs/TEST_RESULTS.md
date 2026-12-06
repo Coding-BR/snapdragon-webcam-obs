@@ -373,8 +373,15 @@ Detalhes sanitizados: [evidência de baixa latência e orientação](evidence/s6
 
 - **30 ms, build 0.9.7 sem dica experimental** — Duas execuções deram 817 amostras estáveis agregadas (4–20 s), p50 **300,7 ms** e p95 **330,1 ms**. P50/p95 individuais: 298,8/366,8 ms e 302,7/316,2 ms.
 - **Comparação da dica do encoder** — A execução experimental `KEY_LATENCY=0` mediu 307,5/330,1 ms; não mostrou ganho de p50 e o p95 igualou o agregado 30 ms. A dica permanece fora do código.
-- **20 ms** — Uma execução a 20 ms deu p50/p95 estável **375,9/394,8 ms**, 506 IDs retornados versus 532 nos ensaios de 30 ms; buffer do player p50 205 ms. Perfil pior neste aparelho/rede. 25 ms continua pendente.
+- **20 ms** — Uma execução a 20 ms deu p50/p95 estável **375,9/394,8 ms**, 506 IDs retornados versus 532 nos ensaios de 30 ms; buffer do player p50 205 ms. Perfil pior neste aparelho/rede.
 - **Progresso** — Nenhuma tarefa foi marcada. Latência p95 continua acima da meta MVP de 250 ms e o total permanece **10/87**. Evidência: [comparação sintética recalibrada](evidence/synthetic_latency_profile_comparison_2026-12-06.md).
+
+## Perfil 25 ms repetido e experimento de buffer — 2026-12-06
+
+- **25 ms no 0.9.7** — Duas execuções sintéticas de 24 s deram 407 amostras estáveis cada (4–20 s). Individualmente: p50/p95 **292,1/301,1 ms** e **304,1/333,3 ms**; agregado de 814 amostras **296,1/329,6 ms**. O ganho contra 30 ms (300,7/330,1 ms em 817 amostras) não se repetiu de forma consistente; manter 30 ms como padrão provisório.
+- **Buffer 0.9.8 descartado** — Variante com teto Android de 60 ms e início/retomada 20/40 ms compilou e instalou, mas ficou instável: p50/p95 estável **485,4/693,4 ms**, 328 amostras; apenas 326 IDs únicos pareados, `ERROR_CODE_FAILED_RUNTIME_CHECK` e reconexão. O player foi restaurado para 0.9.7 com o teto 120/50/100 ms. APK 0.9.8 experimental: SHA-256 `63146830650E17102CFC73BAF9E5F26DCB87FD594FF74744E567A9688B7EA38D`.
+- **Build restaurado** — `:app:assembleDebug` passou e `adb install -r -d` reinstalou 0.9.7 no NX809J/API 36. Versão confirmada: `versionName=0.9.7`, `versionCode=25`; SHA-256 `AB781980B80C385A7D0FF72467633A51333C4CF0499563907AE9D6C925EF759E`.
+- **Progresso** — Nenhuma caixa foi marcada; total **10/87**. A latência medida ainda excede a meta MVP p95 ≤250 ms. Evidência e limites: [comparação sintética](evidence/synthetic_latency_profile_comparison_2026-12-06.md).
 
 ## Round-trip físico da S600L no Android 0.9.6 e OBS — 2026-12-06
 
