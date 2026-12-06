@@ -255,6 +255,7 @@ class MainActivity : Activity() {
                 val summary = formatFrameTiming(snapshot)
                 val details = listOf(
                     timingDiagnostic("texture_update", snapshot.textureUpdate),
+                    timingDiagnostic("decoder_cadence_variation", snapshot.decoderCadenceVariation),
                     timingDiagnostic("encoder_submit", snapshot.encoderSubmit),
                     timingDiagnostic("preview_submit", snapshot.previewSubmit),
                 ).joinToString(" ")
@@ -1014,6 +1015,7 @@ class MainActivity : Activity() {
 
     private fun formatFrameTiming(snapshot: FrameTimingSnapshot): String = listOf(
         "Atualização da textura p50/p95/p99 (ms): ${formatPercentiles(snapshot.textureUpdate)}",
+        "Cadência pós-decoder — desvio chegada/PTS p50/p95/p99 (ms): ${formatPercentiles(snapshot.decoderCadenceVariation)}",
         "Submissão EGL ao encoder p50/p95/p99 (ms): ${formatPercentiles(snapshot.encoderSubmit)}",
         "Submissão EGL à prévia p50/p95/p99 (ms): ${formatPercentiles(snapshot.previewSubmit)}",
     ).joinToString("\n")

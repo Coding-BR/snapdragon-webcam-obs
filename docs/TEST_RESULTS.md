@@ -476,3 +476,11 @@ Detalhes sanitizados: [evidência de baixa latência e orientação](evidence/s6
 - **Build** — `:app:assembleDebug` passou para `versionName=0.10.2`, `versionCode=30`. APK SHA-256 `43FF07B161047E993C6ABCF4C9CD5797E636FC8E76D1CE6D87C218611A67B1B1` (24.917.721 bytes).
 - **Instalação/validação** — `adb install -r -d` falhou antes de criar sessão: `Requested internal only, but not enough space`. O ADB reportou 572 MiB livres em `/data`; o NX809J permanece em 0.10.1/code 29. Dados e cache do app não foram removidos. A configuração em 60 FPS ainda precisa ser validada no telefone e no OBS.
 - **Progresso** — Nenhuma caixa marcada; total permanece **10/87**. `HW-05` e validação ponta a ponta continuam abertas.
+
+## Cadência dos quadros recebidos no Android — 0.10.3 — 2026-12-06
+
+- **Implementação** — A ponte EGL calcula, por janela de aproximadamente 1 s, a diferença absoluta entre o intervalo de chegada de quadros decodificados e o intervalo de seus PTS (`|Δ chegada − Δ PTS|`). A interface e `srt_diagnostics.log` exibem p50/p95/p99, separados do tempo de atualização da textura e das submissões EGL. A amostra é limitada a 256 valores e descarta intervalos inválidos ou maiores que 2 s.
+- **Interpretação** — Mede variação de cadência depois do player/decoder. Inclui fila do player, escalonamento e decodificação; não isola jitter de pacotes nem latência unidirecional da rede. Compare com perdas/retransmissões/RTT SRT e com a variação da idade de quadro que o agente Windows mede no retorno. O catch-up do player pode alterar a cadência observada.
+- **Build** — `:app:assembleDebug` passou para `versionName=0.10.3`, `versionCode=31`. APK SHA-256 `49ECF08230399C866C6E82DAEFAA961BEB1F173EC36A09025A35E0A617F0E9BD` (24.789.567 bytes).
+- **Validação pendente** — Nenhum fluxo foi iniciado nesta etapa. O telefone ainda usa `0.10.1`/code 29 porque a atualização 0.10.2 não coube na instalação interna; esta leitura ainda não foi observada no aparelho. Dados e cache não foram apagados.
+- **Progresso** — Nenhuma caixa foi marcada; total permanece **10/87**. A métrica de rede e o fluxo ponta a ponta seguem sem nova validação física.

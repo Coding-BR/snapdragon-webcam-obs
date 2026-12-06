@@ -60,11 +60,13 @@ class EglFrameBridge(
     private var imageAdjustments = ImageAdjustments.ORIGINAL
     private var decodedFrameCount = 0L
     private var lastFrameTimestampNs: Long? = null
+    private var lastFrameArrivalElapsedNs: Long? = null
     private var nonMonotonicTimestampCount = 0L
     private var fpsWindowStartNs = 0L
     private var fpsWindowFrameCount = 0L
     private var timingWindowStartNs = 0L
     private val textureUpdateTimings = TimingSamples()
+    private val decoderCadenceVariations = TimingSamples()
     private val encoderSubmitTimings = TimingSamples()
     private val previewSubmitTimings = TimingSamples()
     private var encoderFrameSubmittedCount = 0L
@@ -149,10 +151,22 @@ class EglFrameBridge(
                     frameWidth,
                     frameHeight,
                 )
-            } else if (timestampNs > 0L) {
-                lastFrameTimestampNs = timestampNs
             }
             val observedElapsedNs = SystemClock.elapsedRealtimeNanos()
+            if (timestampIsMonotonic && timestampNs > 0L) {
+                val previousArrivalNs = lastFrameArrivalElapsedNs
+                if (previousTimestampNs != null && previousArrivalNs != null) {
+                    val presentationIntervalNs = timestampNs - previousTimestampNs
+                    val arrivalIntervalNs = observedElapsedNs - previousArrivalNs
+                    if (presentationIntervalNs in MIN_CADENCE_INTERVAL_NS..MAX_CADENCE_INTERVAL_NS &&
+                        arrivalIntervalNs in MIN_CADENCE_INTERVAL_NS..MAX_CADENCE_INTERVAL_NS
+                    ) {
+                        decoderCadenceVariations.add(kotlin.math.abs(arrivalIntervalNs - presentationIntervalNs))
+                    }
+                }
+                lastFrameTimestampNs = timestampNs
+                lastFrameArrivalElapsedNs = observedElapsedNs
+            }
             textureUpdateTimings.add(observedElapsedNs - textureUpdateStartedNs)
             decodedFrameCount++
             if (fpsWindowStartNs == 0L) {
@@ -190,9 +204,11 @@ class EglFrameBridge(
             fpsWindowStartNs = 0L
             fpsWindowFrameCount = 0L
             lastFrameTimestampNs = null
+            lastFrameArrivalElapsedNs = null
             nonMonotonicTimestampCount = 0L
             timingWindowStartNs = 0L
             textureUpdateTimings.clear()
+            decoderCadenceVariations.clear()
             encoderSubmitTimings.clear()
             previewSubmitTimings.clear()
         }
@@ -380,6 +396,7 @@ class EglFrameBridge(
         onFrameTimingSnapshot(
             FrameTimingSnapshot(
                 textureUpdate = textureUpdateTimings.snapshot(),
+                decoderCadenceVariation = decoderCadenceVariations.snapshot(),
                 encoderSubmit = encoderSubmitTimings.snapshot(),
                 previewSubmit = previewSubmitTimings.snapshot(),
             ),
@@ -387,6 +404,7 @@ class EglFrameBridge(
         )
         timingWindowStartNs = nowNs
         textureUpdateTimings.clear()
+        decoderCadenceVariations.clear()
         encoderSubmitTimings.clear()
         previewSubmitTimings.clear()
     }
@@ -515,6 +533,8 @@ class EglFrameBridge(
         const val NANOS_PER_SECOND = 1_000_000_000.0
         const val NANOS_PER_MILLISECOND = 1_000_000.0
         const val MAX_TIMING_SAMPLES = 256
+        const val MIN_CADENCE_INTERVAL_NS = 1_000_000L
+        const val MAX_CADENCE_INTERVAL_NS = 2_000_000_000L
         const val DEFAULT_WIDTH = 640
         const val DEFAULT_HEIGHT = 360
         const val EGL_RECORDABLE_ANDROID = 0x3142
@@ -530,6 +550,7 @@ data class TimingPercentiles(
 
 data class FrameTimingSnapshot(
     val textureUpdate: TimingPercentiles,
+    val decoderCadenceVariation: TimingPercentiles,
     val encoderSubmit: TimingPercentiles,
     val previewSubmit: TimingPercentiles,
 )
