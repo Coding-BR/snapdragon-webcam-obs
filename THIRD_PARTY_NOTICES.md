@@ -16,6 +16,12 @@ The project uses `io.github.thibaultbee.streampack:streampack-core:3.2.1` and `i
 
 The project uses `org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0` (Apache-2.0). License: https://www.apache.org/licenses/LICENSE-2.0
 
+## LiteRT debug runtime
+
+Debug builds use `com.google.ai.edge.litert:litert:1.4.2`, `litert-gpu:1.4.2`, and `litert-gpu-api:1.4.2` (Apache-2.0) for a local synthetic model-runtime probe. These dependencies and the face-model assets are debug-only; they are not included in release builds. LiteRT project: https://github.com/google-ai-edge/LiteRT. License: https://www.apache.org/licenses/LICENSE-2.0
+
+The three pinned face-model files are bundled only in the debug APK during runtime and preprocessing validation. Their hashes, provenance, notices, and Apache-2.0 license are recorded in `models/face_landmarker_float16_1/`.
+
 ## AndroidSrtPlayer SRT DataSource
 
 `app/src/main/java/com/codingbr/snapdragonweblab/transport/SrtDataSource.kt` adapts the SRT DataSource pattern from ThibaultBee's AndroidSrtPlayer, licensed Apache-2.0. The source retains attribution and the license notice. The implementation is isolated as a provisional input backend and is not yet validated for production use.

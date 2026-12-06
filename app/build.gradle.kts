@@ -10,8 +10,8 @@ android {
         applicationId = "com.codingbr.snapdragonweblab"
         minSdk = 28
         targetSdk = 35
-        versionCode = 35
-        versionName = "0.10.7"
+        versionCode = 36
+        versionName = "0.10.8"
         ndk {
             abiFilters += "arm64-v8a"
         }
@@ -21,6 +21,12 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    // Ship the large, pinned inference weights only in debug builds while the
+    // input/preprocessing and device cost are being validated.
+    sourceSets.getByName("debug").assets.directories.add(
+        rootProject.file("models/face_landmarker_float16_1").absolutePath,
+    )
 
 }
 
@@ -32,4 +38,7 @@ dependencies {
     implementation("io.github.thibaultbee.srtdroid:srtdroid-core:1.10.1")
     implementation("io.github.thibaultbee.streampack:streampack-core:3.2.1")
     implementation("io.github.thibaultbee.streampack:streampack-srt:3.2.1")
+    debugImplementation("com.google.ai.edge.litert:litert:1.4.2")
+    debugImplementation("com.google.ai.edge.litert:litert-gpu:1.4.2")
+    debugImplementation("com.google.ai.edge.litert:litert-gpu-api:1.4.2")
 }
