@@ -319,3 +319,10 @@ Esta primeira sonda foi sucedida pelo ensaio sustentado documentado mais abaixo;
 - **Progresso** — Nenhuma tarefa foi marcada: total **10/87**, M1 **2/7**. `SPIKE-04` permanece aberto para medir latência física com timestamps/captura correlacionados, repetir estabilidade, validar áudio e confirmar visualmente a imagem física.
 
 Detalhes sanitizados: [evidência de baixa latência e orientação](evidence/s600l_low_latency_orientation_2026-12-06.md). Os logs brutos permaneceram em `%TEMP%`; somente o frame de orientação sintético foi inspecionado e não foi adicionado ao repositório.
+
+## Correção da orientação da S600L na captura do PC — 2026-12-06
+
+- **Alteração** — `tools/pc_agent.ps1 -Mode camera` aplica `hflip,vflip` antes da codificação, girando a imagem em 180° sem mudar resolução. O padrão é 180°; `-CameraRotationDegrees 0` desativa a correção. O modo sintético e o Android não foram alterados.
+- **Sonda física local** — EMEET S600L permaneceu conectada por USB ao PC. DirectShow negociou MJPEG 1280×720@30; FFmpeg 9.1 aplicou o filtro, codificou 300 quadros H.264 em 10,03 s e enviou por SRT loopback. Um receptor FFmpeg descartou os quadros no muxer `null` e decodificou 299 quadros 1280×720 a aproximadamente 30 FPS. Nenhuma imagem ou gravação foi salva; não houve áudio, telefone ou OBS nesta sonda.
+- **Integração OBS** — Uma nova tentativa do harness iniciou OBS, mas não recebeu resposta ao pedido `CreateScene` após 30 s; o ensaio terminou antes de iniciar a captura. O harness encerrou OBS e confirmou restauração byte a byte dos arquivos de configuração. A integração completa com telefone/OBS ainda precisa ser repetida; a orientação física também aguarda confirmação visual.
+- **Progresso** — Nenhuma caixa foi marcada: total **10/87**, M1 **2/7**, M2 **4/9**. Evidência: [sonda local de rotação](evidence/s600l_rotation_pc_probe_2026-12-06.md). Logs brutos ficaram em `%TEMP%` e não foram adicionados ao Git.

@@ -17,6 +17,8 @@ param(
     [int]$Height = 720,
     [ValidateRange(1, 60)]
     [int]$Fps = 30,
+    [ValidateSet(0, 180)]
+    [int]$CameraRotationDegrees = 180,
     [ValidateRange(1, 5000)]
     [int]$LatencyMilliseconds = 60,
     [ValidateRange(0, 3600)]
@@ -194,7 +196,8 @@ if ($Mode -eq 'synthetic') {
     Write-Host "Fonte sintetica ${Width}x${Height}@${Fps}; webcam nao utilizada."
 } else {
     $arguments += @('-f', 'dshow', '-video_size', "${Width}x${Height}", '-framerate', "$Fps", '-i', "video=$($device.DeviceReference)")
-    Write-Host "Captura DirectShow solicitada: $($device.DisplayName) - ${Width}x${Height}@${Fps}. Confirme o modo negociado no log FFmpeg."
+    if ($CameraRotationDegrees -eq 180) { $arguments += @('-vf', 'hflip,vflip') }
+    Write-Host "Captura DirectShow solicitada: $($device.DisplayName) - ${Width}x${Height}@${Fps}; rotacao no PC: ${CameraRotationDegrees} graus. Confirme o modo negociado no log FFmpeg."
 }
 
 $arguments += @('-an', '-c:v', $videoEncoder)
