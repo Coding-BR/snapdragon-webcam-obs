@@ -19,6 +19,7 @@ package com.codingbr.snapdragonweblab.transport
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.net.Uri
+import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.datasource.BaseDataSource
@@ -33,13 +34,18 @@ import java.io.File
 import java.io.IOException
 
 /** Reads MPEG-TS packets from a live SRT caller or single-client listener. */
-class SrtDataSource(private val diagnosticsFile: File?) : BaseDataSource(true) {
+class SrtDataSource(
+    private val diagnosticsFile: File?,
+    private val onNetworkMetrics: (SrtLinkMetricsSnapshot) -> Unit,
+) : BaseDataSource(true) {
     private var socket: SrtSocket? = null
     private var uri: Uri? = null
     private var packet = ByteArray(0)
     private var packetOffset = 0
     private var opened = false
     private var loggedFirstPacket = false
+    private var lastMetricsSampleElapsedMs = 0L
+    private val rttVariationTracker = SrtRttVariationTracker()
 
     override fun open(dataSpec: DataSpec): Long {
         transferInitializing(dataSpec)
@@ -110,6 +116,7 @@ class SrtDataSource(private val diagnosticsFile: File?) : BaseDataSource(true) {
                 record("first_mpegts_packet_bytes=${packet.size}")
                 Log.i(TAG, "first_mpegts_packet_bytes=${packet.size}")
             }
+            sampleNetworkMetrics(activeSocket)
         }
 
         val count = minOf(length, packet.size - packetOffset)
@@ -141,6 +148,23 @@ class SrtDataSource(private val diagnosticsFile: File?) : BaseDataSource(true) {
         }
     }
 
+    private fun sampleNetworkMetrics(activeSocket: SrtSocket) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastMetricsSampleElapsedMs < METRICS_SAMPLE_INTERVAL_MS) return
+        lastMetricsSampleElapsedMs = now
+        runCatching {
+            val stats = activeSocket.bstats(false)
+            stats.toSrtReceiveMetrics(rttVariationTracker.sample(stats.msRTT))
+        }
+            .onSuccess { snapshot ->
+                record(snapshot.diagnosticEvent())
+                runCatching { onNetworkMetrics(snapshot) }
+            }
+            .onFailure { error ->
+                record("srt_input_stats_unavailable type=${error.javaClass.simpleName}")
+            }
+    }
+
     private fun record(event: String) {
         val file = diagnosticsFile ?: return
         synchronized(DIAGNOSTIC_LOCK) {
@@ -151,18 +175,22 @@ class SrtDataSource(private val diagnosticsFile: File?) : BaseDataSource(true) {
         }
     }
 
-    class Factory(context: Context) : DataSource.Factory {
+    class Factory(
+        context: Context,
+        private val onNetworkMetrics: (SrtLinkMetricsSnapshot) -> Unit = {},
+    ) : DataSource.Factory {
         private val diagnosticsFile = if (
             context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         ) File(context.applicationContext.filesDir, "srt_diagnostics.log") else null
 
-        override fun createDataSource(): DataSource = SrtDataSource(diagnosticsFile)
+        override fun createDataSource(): DataSource = SrtDataSource(diagnosticsFile, onNetworkMetrics)
     }
 
     private companion object {
         const val TAG = "SrtDataSource"
         const val TS_PAYLOAD_SIZE = 1316
         const val MAX_DIAGNOSTICS_BYTES = 64 * 1024L
+        const val METRICS_SAMPLE_INTERVAL_MS = 1_000L
         const val DEFAULT_SRT_LATENCY_MS = 30
         val DIAGNOSTIC_LOCK = Any()
     }

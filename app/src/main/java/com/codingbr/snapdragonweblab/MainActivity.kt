@@ -42,19 +42,26 @@ import com.codingbr.snapdragonweblab.transport.video.FrameTimingSnapshot
 import com.codingbr.snapdragonweblab.transport.video.StreamPackSurfaceSource
 import com.codingbr.snapdragonweblab.transport.video.TimingPercentiles
 import com.codingbr.snapdragonweblab.transport.SrtDataSource
+import com.codingbr.snapdragonweblab.transport.SrtRttVariationTracker
+import com.codingbr.snapdragonweblab.transport.toSrtSendMetrics
 import io.github.thibaultbee.srtdroid.core.enums.SockOpt
 import io.github.thibaultbee.srtdroid.core.enums.Transtype
 import io.github.thibaultbee.srtdroid.core.models.SrtSocket
 import io.github.thibaultbee.streampack.core.streamers.single.VideoOnlySingleStreamer
 import io.github.thibaultbee.streampack.core.streamers.single.VideoConfig
+import io.github.thibaultbee.streampack.core.elements.metrics.WithEndpointMetrics
 import io.github.thibaultbee.streampack.ext.srt.configuration.mediadescriptor.SrtMediaDescriptor
+import io.github.thibaultbee.streampack.ext.srt.elements.endpoints.SrtRawMetrics
 import io.github.thibaultbee.streampack.core.elements.utils.extensions.isNaturalToPortrait
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collect
 import java.io.File
 import java.util.Locale
@@ -122,6 +129,8 @@ class MainActivity : Activity() {
     private var inputFps = 0.0
     private var renderTimingSummary: String? = null
     private var runtimeDiagnosticsSummary = "Recursos do telefone: aguardando sessão"
+    private var inputSrtMetricsSummary = "Entrada SRT: aguardando conexão"
+    private var outputSrtMetricsSummary = "Saída SRT: aguardando conexão"
     private lateinit var runtimeDiagnosticsSampler: RuntimeDiagnosticsSampler
     private var debugConnectEndpoint: String? = null
     private var debugOutputEndpoint: String? = null
@@ -595,12 +604,20 @@ class MainActivity : Activity() {
         nonMonotonicTimestampDrops = 0L
         renderTimingSummary = null
         frameBridge.resetFpsWindow()
+        inputSrtMetricsSummary = "Entrada SRT: coletando estatísticas"
         metrics.text = "Android caller → PC listener $host:${uri.port} • aguardando MPEG-TS"
         try {
             activePlayer.stop()
             activePlayer.clearMediaItems()
             activePlayer.setVideoSurface(decoderSurface)
-            val source = ProgressiveMediaSource.Factory(SrtDataSource.Factory(applicationContext))
+            val source = ProgressiveMediaSource.Factory(SrtDataSource.Factory(applicationContext) { snapshot ->
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed && inputConnectionRequested && activeInputEndpoint == raw) {
+                        inputSrtMetricsSummary = snapshot.displayText()
+                        updateInputMetrics()
+                    }
+                }
+            })
                 .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(0))
                 .createMediaSource(MediaItem.fromUri(uri))
             activePlayer.setMediaSource(source)
@@ -617,6 +634,7 @@ class MainActivity : Activity() {
         inputConnectionRequested = false
         runtimeDiagnosticsSampler.stop()
         runtimeDiagnosticsSummary = "Recursos do telefone: amostragem parada"
+        inputSrtMetricsSummary = "Entrada SRT: desconectada"
         inputReconnectAttempts = 0
         activeInputEndpoint = null
         cancelInputReconnect()
@@ -674,7 +692,7 @@ class MainActivity : Activity() {
         }
         val fps = if (inputFps > 0.0) String.format(Locale.US, "%.1f", inputFps) else "--"
         val timing = renderTimingSummary ?: "Tempos de processamento EGL: aguardando quadros"
-        metrics.text = "Resolução recebida: $resolution\nFPS decodificados na ponte EGL: $fps\nQuadros na ponte EGL: $inputFramesDecoded · prévia: $previewFramesSubmitted · encoder: $outputFramesSubmitted\nPTS repetidos/retrocedidos ignorados no encoder: $nonMonotonicTimestampDrops\nContadores locais por etapa; não representam perdas de rede.\n$timing\n$runtimeDiagnosticsSummary\nLatência ponta a ponta/perdas de rede: não medidas"
+        metrics.text = "Resolução recebida: $resolution\nFPS decodificados na ponte EGL: $fps\nQuadros na ponte EGL: $inputFramesDecoded · prévia: $previewFramesSubmitted · encoder: $outputFramesSubmitted\nPTS repetidos/retrocedidos ignorados no encoder: $nonMonotonicTimestampDrops\n$inputSrtMetricsSummary\n$outputSrtMetricsSummary\nContadores de perda/retransmissão vêm do SRT; latência ponta a ponta ainda não medida.\n$timing\n$runtimeDiagnosticsSummary"
     }
 
     /** Temporarily accelerates playback to drain stale frames from the progressive SRT queue. */
@@ -865,6 +883,7 @@ class MainActivity : Activity() {
             outputIsStreaming = false
             outputFailure = null
             outputFramesSubmitted = 0L
+            outputSrtMetricsSummary = "Saída SRT: coletando estatísticas"
             outputStatus.text = if (isRetry) "Reconectando o retorno SRT para o OBS…" else "Abrindo encoder e conexão SRT caller…"
             try {
                 val sourceIsPortrait = videoHeight > videoWidth
@@ -982,6 +1001,28 @@ class MainActivity : Activity() {
                 }
             }
         }
+        outputMonitorJobs += outputScope.launch {
+            val rttVariationTracker = SrtRttVariationTracker()
+            while (isActive && outputStreamer === streamer) {
+                val snapshot = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val endpointMetrics = (streamer.endpoint as? WithEndpointMetrics<*>)?.metrics
+                        val rawMetrics = endpointMetrics?.rawMetrics as? SrtRawMetrics
+                        rawMetrics?.bstatsOrNull(false)?.let { stats ->
+                            stats.toSrtSendMetrics(rttVariationTracker.sample(stats.msRTT))
+                        }
+                    }
+                        .getOrNull()
+                }
+                if (snapshot != null) {
+                    outputSrtMetricsSummary = snapshot.displayText()
+                    recordDebugSrtEvent(snapshot.diagnosticEvent())
+                    updateInputMetrics()
+                    refreshOutputStatus(streamer)
+                }
+                delay(SRT_METRICS_SAMPLE_INTERVAL_MS)
+            }
+        }
     }
 
     private fun maybeResumeOutput() {
@@ -1025,7 +1066,7 @@ class MainActivity : Activity() {
         outputStatus.text = when {
             outputFailure != null -> "Falha na saída SRT: $outputFailure"
             outputIsOpen && outputIsStreaming && outputFramesSubmitted > 0L ->
-                "Stream ativo · $outputFramesSubmitted quadros submetidos à superfície do encoder · confirme no PC"
+                "Stream ativo · $outputFramesSubmitted quadros submetidos à superfície do encoder · confirme no PC\n$outputSrtMetricsSummary"
             outputIsOpen && outputIsStreaming -> "SRT ativo · aguardando quadros na superfície do encoder"
             outputIsOpen -> "Conectado ao receptor do PC · iniciando encoder"
             else -> "Conectando ao receptor SRT do PC…"
@@ -1052,6 +1093,8 @@ class MainActivity : Activity() {
         outputIsStreaming = false
         outputFailure = null
         outputFramesSubmitted = 0L
+        outputSrtMetricsSummary = "Saída SRT: desconectada"
+        updateInputMetrics()
         if (active == null) {
             if (this::outputStatus.isInitialized) outputStatus.text = "Parado"
             return
@@ -1116,6 +1159,7 @@ class MainActivity : Activity() {
         private const val DEFAULT_SRT_LATENCY_MS = 30
         private const val TAG = "SnapdragonWebcam"
         private const val MAX_DIAGNOSTICS_BYTES = 64 * 1024L
+        private const val SRT_METRICS_SAMPLE_INTERVAL_MS = 1_000L
         private val RECONNECT_DELAYS_MS = longArrayOf(1_000L, 2_000L, 4_000L, 8_000L, 15_000L)
         private val DEBUG_LOG_LOCK = Any()
         private const val BACKGROUND = 0xFF08121B.toInt()

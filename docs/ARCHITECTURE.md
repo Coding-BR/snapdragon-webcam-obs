@@ -32,6 +32,8 @@ O cabo USB conecta a EMEET ao PC; não transporta o vídeo do PC ao telefone. A 
 
 O [protocolo LocalSend](https://github.com/localsend/protocol/blob/main/README.md) define anúncios de descoberta via UDP multicast e sessões de transferência de arquivos por HTTP(S). Seus conceitos de descoberta e identificação local podem ser reaproveitados em uma etapa separada. O protocolo de arquivo não substitui SRT nem fornece a política de timestamps, descarte de quadros e filas necessária para streaming A/V contínuo.
 
+O build debug 0.9.8 amostra estatísticas nativas dos sockets SRT de entrada e saída uma vez por segundo: taxa, banda estimada, RTT, perdas, retransmissões, descartes e fila. A variação EWMA é calculada sobre diferenças entre amostras do RTT suavizado; serve como indicador de estabilidade do RTT, não como jitter de chegada de pacotes ou latência ponta a ponta. O código compilou e foi instalado no NX809J, mas a coleta numa sessão ativa ainda aguarda validação sintética. Esses dados ajudarão a separar comportamento do enlace de filas/decodificação/encode; não substituem a medição de idade de quadro no PC.
+
 ### Rede local, portas e firewall (configuração candidata)
 
 | Fluxo | Listener | Caller | Porta padrão |

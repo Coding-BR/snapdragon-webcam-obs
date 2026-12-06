@@ -92,8 +92,20 @@ if (-not $Serial) {
 
 Assert-PhoneUnlocked
 $packageInfo = Invoke-Adb @('shell', 'dumpsys', 'package', $packageName)
-if ($packageInfo -notmatch 'versionName=0\.9\.6' -or $packageInfo -notmatch 'versionCode=24') {
-    throw 'Install Snapdragon Webcam Lab 0.9.6 before this test.'
+$buildConfigPath = Join-Path $PSScriptRoot '..\app\build.gradle.kts'
+if (-not (Test-Path -LiteralPath $buildConfigPath -PathType Leaf)) {
+    throw "Android build configuration was not found: $buildConfigPath"
+}
+$buildConfig = [System.IO.File]::ReadAllText((Resolve-Path -LiteralPath $buildConfigPath).Path)
+$expectedVersionNameMatch = [regex]::Match($buildConfig, '(?m)^\s*versionName\s*=\s*"([^"]+)"')
+$expectedVersionCodeMatch = [regex]::Match($buildConfig, '(?m)^\s*versionCode\s*=\s*(\d+)')
+$installedVersionNameMatch = [regex]::Match($packageInfo, '(?m)^\s*versionName=([^\s]+)')
+$installedVersionCodeMatch = [regex]::Match($packageInfo, '(?m)^\s*versionCode=(\d+)')
+if (-not $expectedVersionNameMatch.Success -or -not $expectedVersionCodeMatch.Success -or
+    -not $installedVersionNameMatch.Success -or -not $installedVersionCodeMatch.Success -or
+    $installedVersionNameMatch.Groups[1].Value -ne $expectedVersionNameMatch.Groups[1].Value -or
+    $installedVersionCodeMatch.Groups[1].Value -ne $expectedVersionCodeMatch.Groups[1].Value) {
+    throw "Install Snapdragon Webcam Lab $($expectedVersionNameMatch.Groups[1].Value) (versionCode $($expectedVersionCodeMatch.Groups[1].Value)) before this test."
 }
 [void](Invoke-Adb @('shell', 'run-as', $packageName, 'id'))
 [void](Invoke-Adb @('shell', 'run-as', $packageName, 'rm', '-f', 'files/srt_diagnostics.log'))
@@ -180,6 +192,8 @@ try {
     $inputOpenSeen = $phoneDiagnostics -match "open_begin mode=caller .*port=$InputPort"
     $inputVideoSeen = $phoneDiagnostics -match 'input_video_size=\d+x\d+'
     $encoderSurfaceSeen = $phoneDiagnostics -match 'encoder_surface_frame_submitted count=[1-9]\d*'
+    $inputSrtStatsSeen = $phoneDiagnostics -match 'srt_input_stats rate_mbps='
+    $outputSrtStatsSeen = $phoneDiagnostics -match 'srt_output_stats rate_mbps='
     $nonMonotonicFrameDrops = [regex]::Matches($phoneDiagnostics, 'non_monotonic_decoder_pts .*encoder_frame_skipped=true').Count
     $timingSeen = $phoneDiagnostics -match 'frame_timing .*texture_update_samples=\d+'
     $resourceLines = @($phoneDiagnostics -split "`r?`n" | Where-Object { $_ -match '\bruntime_resources\b' })
@@ -201,6 +215,8 @@ try {
     Write-Host "Phone input caller connected: $inputOpenSeen"
     Write-Host "Phone decoded video dimensions: $inputVideoSeen"
     Write-Host "Frames submitted to Android encoder surface: $encoderSurfaceSeen"
+    Write-Host "Native SRT receive statistics logged: $inputSrtStatsSeen"
+    Write-Host "Native SRT send statistics logged: $outputSrtStatsSeen"
     Write-Host "Non-monotonic decoder PTS frames skipped before encoder: $nonMonotonicFrameDrops"
     Write-Host "Local EGL timing sample logged: $timingSeen"
     Write-Host "Runtime resource samples logged: $($resourceLines.Count)"
@@ -212,6 +228,7 @@ try {
     Write-Host "Phone diagnostics: $diagnosticsPath"
     Write-Host "FFmpeg return log: $receiverStderr"
     if (-not $inputOpenSeen -or -not $inputVideoSeen -or -not $encoderSurfaceSeen -or
+        -not $inputSrtStatsSeen -or -not $outputSrtStatsSeen -or
         $nonMonotonicFrameDrops -gt 0 -or -not $timingSeen -or
         $resourceLines.Count -lt 2 -or -not $resourceValuesSeen -or
         -not $returnH264Seen -or -not $returnResolutionSeen -or $returnedFrames -le 0 -or
