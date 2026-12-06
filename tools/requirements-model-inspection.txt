@@ -1,0 +1,2 @@
+tflite==2.18.0
+flatbuffers==25.12.19

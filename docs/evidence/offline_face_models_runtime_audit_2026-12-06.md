@@ -29,6 +29,18 @@ O bundle oficial [Face Landmarker float16/1](https://storage.googleapis.com/medi
 
 O bundle de origem não é versionado. Os três modelos `.tflite` acima foram extraídos e versionados com o manifesto, os avisos e a licença Apache 2.0 baseada nos cartões oficiais dos modelos; o texto da licença incluído foi comparado byte a byte, após normalização de quebra de linha, com a publicação oficial Apache. O quarto membro, `geometry_pipeline_metadata_landmarks.binarypb` (19.376 bytes; SHA-256 `bdbcda96dfcb7da883da124aaa2c55dee49770d934f0fcc71747f8c21bdc75b4`), foi validado dentro do bundle, mas não foi extraído nem versionado porque sua proveniência e licença independente ainda não foram estabelecidas. Os modelos continuam fora dos assets Android e não são empacotados no APK.
 
+## Assinaturas dos tensores e operadores
+
+Os FlatBuffers foram inspecionados sem executar inferência usando o parser TFLite `2.18.0` e FlatBuffers `25.12.19`. O utilitário reproduzível [inspect_tflite_models.py](../../tools/inspect_tflite_models.py) primeiro valida bytes e SHA-256 contra o manifesto e então imprime tensores e contagens de operadores. As assinaturas observadas foram:
+
+| Modelo | Entrada | Saídas | Operadores |
+| --- | --- | --- | --- |
+| `face_detector.tflite` | `[1,128,128,3]` `FLOAT32` | `regressors [1,896,16]`; `classificators [1,896,1]` | 164, todos built-in |
+| `face_landmarks_detector.tflite` | `[1,256,256,3]` `FLOAT32` | `Identity [1,1,1,1434]`; `Identity_1 [1,1,1,1]`; `Identity_2 [1,1]` | 471, todos built-in |
+| `face_blendshapes.tflite` | `[1,146,2]` `FLOAT32` | `StatefulPartitionedCall [52]` | 182, todos built-in |
+
+O vetor de 1.434 valores equivale a 478 triplas de coordenadas produzidas pelo modelo de landmarks; o tensor de 52 valores é a saída de blendshapes. A inspeção da assinatura não determina, sozinha, o significado semântico de todos os tensores nem valida o pré/pós-processamento. O detector requer decodificar 896 caixas e pontuações; o modelo de landmarks requer um recorte/ROI apropriado; o blendshape recebe 146 pontos selecionados. Portanto, esses três arquivos não formam ainda uma API de detecção pronta para plugar no EGL.
+
 ## Runtime candidato
 
 A documentação oficial atual lista LiteRT Android 2.4.1 como versão mais recente (2026-11-25), recomenda `CompiledModel` para inferência acelerada CPU/GPU/NPU e classifica a API `Interpreter` como CPU. A leitura dos POMs diretamente do Google Maven confirmou Apache 2.0 para `com.google.ai.edge.litert:litert:2.4.1`, uma dependência em `litert-api:2.4.1` e que `litert-gpu:2.4.1` depende do artefato base. É candidato, ainda não dependência aprovada: antes de incluir, conferir dependências transitivas, ABI/16 KB, licença/NOTICE dos AARs e compatibilidade dos operadores dos modelos ([guia oficial Android](https://developers.google.com/edge/litert/android)). No NX809J, começar com CPU para referência e selecionar GPU somente se a execução reportar e confirmar o delegate real; não declarar NPU sem evidência.
@@ -41,12 +53,12 @@ O app atual recebe quadros em `SurfaceTexture` e mantém o caminho de vídeo em 
 
 ## Próximos gates antes de aprovar
 
-1. Inspecionar localmente operadores, formas de tensor e entradas/saídas dos três modelos versionados; decidir se o metadata omitido é necessário e só incluí-lo após estabelecer sua licença/proveniência.
+1. Confirmar o significado dos tensores, decodificação de anchors/ROI, normalização e pós-processamento contra o grafo oficial; decidir se o metadata omitido é necessário e só incluí-lo após estabelecer sua licença/proveniência.
 2. Auditar LiteRT Android 2.4.1, dependências nativas/ABI e ausência de tráfego de telemetria/download do runtime; manter o processamento funcional offline.
-3. Implementar prova isolada de detecção → landmarks com frames sintéticos e imagens de validação licenciadas; ainda não copiar os pesos aos assets nem ao APK até validar tamanho, operadores e integração.
+3. Implementar prova isolada de detecção → landmarks com frames sintéticos e imagens de validação licenciadas; ainda não copiar os pesos aos assets nem ao APK até validar custo e integração.
 4. Integrar processamento assíncrono com prazo máximo e associação ao PTS; manter fail-closed para saída protegida.
 5. Medir no NX809J e só então escolher CPU/GPU. A meta de streaming continua sendo avaliada em separado, pois o tempo de inferência não é a latência total.
 
 ## Resultado
 
-Auditoria documental, hash do bundle e versionamento dos três arquivos `.tflite` concluídos. O script de aquisição valida o artefato e seus membros e pode ser repetido sem sobrescrever conteúdo divergente. Nenhum modelo foi incluído no APK, nenhum rosto foi processado e nenhuma tarefa do checklist foi marcada. Ainda faltam inspecionar operadores/formas dos tensores, resolver a proveniência do metadata auxiliar, integrar/auditar o runtime e medir desempenho no telefone. `FACE-01` permanece aberto, total **10/87**.
+Auditoria documental, hashes, versionamento e inspeção das assinaturas de tensor concluídos. Os modelos seguem fora do APK; nenhum rosto foi processado e nenhuma tarefa foi marcada. Ainda faltam confirmar a semântica e o pré/pós-processamento no grafo oficial, resolver a proveniência do metadata auxiliar, integrar/auditar o runtime e medir desempenho no telefone. `FACE-01` permanece aberto, total **10/87**.

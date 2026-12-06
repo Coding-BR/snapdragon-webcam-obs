@@ -604,3 +604,9 @@ Detalhes sanitizados: [evidência de baixa latência e orientação](evidence/s6
 - **Licença e conteúdo** — Os avisos associam cada peso ao cartão oficial e Apache 2.0. `LICENSE-2.0.txt` foi comparado com o texto publicado pela Apache, com igualdade após normalização de quebra de linha. O manifesto registra URL, tamanho/hash do bundle e tamanho/hash dos três pesos.
 - **Escopo** — Os pesos ficam fora de `app/src/main/assets`; não foram compilados no APK nem carregados em runtime. Não houve inferência, uso de imagem/rosto, webcam, stream, app ou telefone. Nenhuma tarefa foi marcada; `FACE-01` segue aberta e o total permanece **10/87**.
 - **Evidência detalhada** — [aquisição, proveniência e gates restantes](evidence/offline_face_models_runtime_audit_2026-12-06.md).
+
+## Inspeção de tensores dos modelos faciais — 2026-12-06
+
+- **Ferramenta** — `tools/inspect_tflite_models.py`, com `tflite==2.18.0` e `flatbuffers==25.12.19`, verificou os hashes do manifesto antes de ler os FlatBuffers. O relatório identificou entradas/saídas e contou operadores, sem carregar modelo num runtime nem executar inferência.
+- **Resultado** — Detector: entrada 128×128 RGB, 896 regressões × 16 e 896 scores (164 operadores). Landmarks: entrada 256×256 RGB, saída de 1.434 números (478 pontos × XYZ) e dois tensores auxiliares (471 operadores). Blendshapes: entrada 146×2 e 52 saídas (182 operadores). Os três grafos usam apenas operadores built-in; os detalhes estão na auditoria vinculada.
+- **Limites** — Isto não valida âncoras, ROI, normalização, semântica dos tensores auxiliares, delegate, latência ou compatibilidade no Android. Nenhum modelo foi adicionado ao APK, nenhum rosto foi processado e `FACE-01` segue aberta; total **10/87**.
