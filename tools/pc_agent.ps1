@@ -20,6 +20,8 @@ param(
     [int]$Height = 720,
     [ValidateRange(1, 60)]
     [int]$Fps = 30,
+    [ValidateRange(250, 50000)]
+    [int]$VideoBitrateKbps = 1800,
     [ValidateSet('auto', 'libx264', 'h264_amf', 'h264_mf')]
     [string]$VideoEncoder = 'auto',
     [ValidateSet(0, 180)]
@@ -236,7 +238,7 @@ if ($Mode -eq 'synthetic') {
     if ($TraceFrames) { $filterParts += 'showinfo' }
     $filter = $filterParts -join ','
     $arguments += @('-vf', $filter)
-    Write-Host "Fonte sintetica ${Width}x${Height}@${Fps}; encoder $videoEncoder; webcam nao utilizada; marcador binario de 16 bits ativo."
+    Write-Host "Fonte sintetica ${Width}x${Height}@${Fps}; bitrate pedido ${VideoBitrateKbps} kb/s; encoder $videoEncoder; webcam nao utilizada; marcador binario de 16 bits ativo."
     if ($TraceFrames) { Write-Host 'TraceFrames enabled: source-frame events use the PC monotonic Stopwatch clock.' }
 } else {
     $arguments += @('-f', 'dshow', '-video_size', "${Width}x${Height}", '-framerate', "$Fps", '-i', "video=$($device.DeviceReference)")
@@ -253,12 +255,13 @@ if ($Mode -eq 'synthetic') {
         Write-Host 'TraceFrames enabled on the physical camera: a temporary 16-bit marker is overlaid in memory and the returned video is discarded.'
     }
     if ($filterParts.Count) { $arguments += @('-vf', ($filterParts -join ',')) }
-    Write-Host "Captura DirectShow solicitada: $($device.DisplayName) - ${Width}x${Height}@${Fps}; encoder $videoEncoder; rotacao no PC: ${CameraRotationDegrees} graus. Confirme o modo negociado no log FFmpeg."
+    Write-Host "Captura DirectShow solicitada: $($device.DisplayName) - ${Width}x${Height}@${Fps}; bitrate pedido ${VideoBitrateKbps} kb/s; encoder $videoEncoder; rotacao no PC: ${CameraRotationDegrees} graus. Confirme o modo negociado no log FFmpeg."
 }
 
 $arguments += @('-an', '-c:v', $videoEncoder)
 $arguments += $encoderOptions
-$arguments += @('-b:v', '1800k', '-maxrate:v', '1800k', '-bufsize:v', '3600k')
+$bufferSizeKbps = $VideoBitrateKbps * 2
+$arguments += @('-b:v', "${VideoBitrateKbps}k", '-maxrate:v', "${VideoBitrateKbps}k", '-bufsize:v', "${bufferSizeKbps}k")
 if ($videoEncoder -ne 'h264_mf') { $arguments += @('-profile:v', 'main') }
 $arguments += @(
     '-g', "$Fps", '-bf', '0', '-pix_fmt', 'yuv420p',

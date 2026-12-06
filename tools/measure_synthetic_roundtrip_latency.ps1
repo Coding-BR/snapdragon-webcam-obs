@@ -9,6 +9,14 @@ param(
     [int]$OutputPort = 39713,
     [ValidateRange(12, 120)]
     [int]$DurationSeconds = 24,
+    [ValidateRange(160, 3840)]
+    [int]$Width = 1280,
+    [ValidateRange(120, 2160)]
+    [int]$Height = 720,
+    [ValidateRange(1, 60)]
+    [int]$Fps = 30,
+    [ValidateRange(250, 50000)]
+    [int]$VideoBitrateKbps = 1800,
     [ValidateRange(20, 5000)]
     [int]$LatencyMilliseconds = 30,
     [ValidateSet('srt', 'rtsp')]
@@ -104,8 +112,17 @@ function Invoke-Adb([string[]]$Arguments) {
     $adbArguments = @()
     if ($Serial) { $adbArguments += @('-s', $Serial) }
     $adbArguments += $Arguments
-    $output = & adb @adbArguments 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "ADB failed ($LASTEXITCODE): $($output -join "`n")" }
+    $previousErrorActionPreference = $ErrorActionPreference
+    try {
+        # PowerShell 7 can turn any native stderr line, including an adb
+        # warning with exit code 0, into a terminating NativeCommandError.
+        $ErrorActionPreference = 'Continue'
+        $output = & adb @adbArguments 2>&1
+        $adbExitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+    if ($adbExitCode -ne 0) { throw "ADB failed ($adbExitCode): $($output -join "`n")" }
     return ($output | ForEach-Object { $_.ToString() }) -join "`n"
 }
 
@@ -417,7 +434,7 @@ $clockCalibrationEnd = $null
 
 try {
     Write-Host "Synthetic-only latency measurement; no webcam, audio, screen capture, or media file. Logs: $testDirectory"
-    Write-Host "Input transport: $InputTransport; SRT return latency: ${LatencyMilliseconds} ms; target ${DurationSeconds} s."
+    Write-Host "Input transport: $InputTransport; target ${Width}x${Height}@${Fps}, bitrate ${VideoBitrateKbps} kb/s; SRT return latency: ${LatencyMilliseconds} ms; window ${DurationSeconds} s."
 
     $receiverInfo = [System.Diagnostics.ProcessStartInfo]::new()
     $receiverInfo.FileName = $FfmpegPath
@@ -444,7 +461,10 @@ try {
     if ($receiver.HasExited) { throw 'The local SRT return receiver exited before the test started.' }
 
     $agentScript = Join-Path $PSScriptRoot 'pc_agent.ps1'
-    $agentArguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $agentScript, '-Mode', 'synthetic')
+    $agentArguments = @(
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $agentScript, '-Mode', 'synthetic',
+        '-Width', "$Width", '-Height', "$Height", '-Fps', "$Fps", '-VideoBitrateKbps', "$VideoBitrateKbps"
+    )
     if ($InputTransport -eq 'srt') {
         $agentArguments += @(
             '-TransportMode', 'listener', '-BindAddress', $PcAddress, '-Port', "$InputPort",

@@ -111,8 +111,17 @@ function Invoke-Adb([string[]]$Arguments) {
     $adbArguments = @()
     if ($Serial) { $adbArguments += @('-s', $Serial) }
     $adbArguments += $Arguments
-    $output = & adb @adbArguments 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "ADB failed ($LASTEXITCODE): $($output -join "`n")" }
+    $previousErrorActionPreference = $ErrorActionPreference
+    try {
+        # PowerShell 7 can turn any native stderr line, including an adb
+        # warning with exit code 0, into a terminating NativeCommandError.
+        $ErrorActionPreference = 'Continue'
+        $output = & adb @adbArguments 2>&1
+        $adbExitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+    if ($adbExitCode -ne 0) { throw "ADB failed ($adbExitCode): $($output -join "`n")" }
     return ($output | ForEach-Object { $_.ToString() }) -join "`n"
 }
 
