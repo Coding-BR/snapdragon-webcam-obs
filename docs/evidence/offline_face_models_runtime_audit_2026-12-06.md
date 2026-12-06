@@ -27,7 +27,7 @@ O bundle oficial [Face Landmarker float16/1](https://storage.googleapis.com/medi
 | `face_blendshapes.tflite` | 955.312 | `4f36dded049db18d76048567439b2a7f58f1daabc00d78bfe8f3ad396a2d2082` |
 | `geometry_pipeline_metadata_landmarks.binarypb` | 19.376 | `bdbcda96dfcb7da883da124aaa2c55dee49770d934f0fcc71747f8c21bdc75b4` |
 
-O bundle de origem não é versionado. Os três modelos `.tflite` acima foram extraídos e versionados com o manifesto, os avisos e a licença Apache 2.0 baseada nos cartões oficiais dos modelos; o texto da licença incluído foi comparado byte a byte, após normalização de quebra de linha, com a publicação oficial Apache. O quarto membro, `geometry_pipeline_metadata_landmarks.binarypb` (19.376 bytes; SHA-256 `bdbcda96dfcb7da883da124aaa2c55dee49770d934f0fcc71747f8c21bdc75b4`), foi validado dentro do bundle, mas não foi extraído nem versionado porque sua proveniência e licença independente ainda não foram estabelecidas. Os modelos continuam fora dos assets Android e não são empacotados no APK.
+O bundle de origem não é versionado. Os três modelos `.tflite` acima foram extraídos e versionados com o manifesto, os avisos e a licença Apache 2.0 baseada nos cartões oficiais dos modelos; o texto da licença incluído foi comparado byte a byte, após normalização de quebra de linha, com a publicação oficial Apache. O quarto membro, `geometry_pipeline_metadata_landmarks.binarypb` (19.376 bytes; SHA-256 `bdbcda96dfcb7da883da124aaa2c55dee49770d934f0fcc71747f8c21bdc75b4`), foi validado dentro do bundle, mas não foi extraído nem versionado porque sua proveniência e licença independente ainda não foram estabelecidas. A fonte oficial do grafo confirma que esse metadata só é lido quando se solicita a saída opcional `FACE_GEOMETRY`; não é requisito para landmarks e máscaras 2D. A trilha de efeitos 3D permanece condicionada à proveniência/licença do arquivo. Os modelos continuam fora dos assets Android e não são empacotados no APK.
 
 ## Assinaturas dos tensores e operadores
 
@@ -39,7 +39,7 @@ Os FlatBuffers foram inspecionados sem executar inferência usando o parser TFLi
 | `face_landmarks_detector.tflite` | `[1,256,256,3]` `FLOAT32` | `Identity [1,1,1,1434]`; `Identity_1 [1,1,1,1]`; `Identity_2 [1,1]` | 471, todos built-in |
 | `face_blendshapes.tflite` | `[1,146,2]` `FLOAT32` | `StatefulPartitionedCall [52]` | 182, todos built-in |
 
-O vetor de 1.434 valores equivale a 478 triplas de coordenadas produzidas pelo modelo de landmarks; o tensor de 52 valores é a saída de blendshapes. A inspeção da assinatura não determina, sozinha, o significado semântico de todos os tensores nem valida o pré/pós-processamento. O detector requer decodificar 896 caixas e pontuações; o modelo de landmarks requer um recorte/ROI apropriado; o blendshape recebe 146 pontos selecionados. Portanto, esses três arquivos não formam ainda uma API de detecção pronta para plugar no EGL.
+O vetor de 1.434 valores equivale a 478 triplas de coordenadas produzidas pelo modelo de landmarks; o tensor de 52 valores é a saída de blendshapes. A inspeção da assinatura não determina, sozinha, o significado semântico de todos os tensores nem valida o pré/pós-processamento. O detector requer decodificar 896 caixas e pontuações; o modelo de landmarks requer um recorte/ROI apropriado; o blendshape recebe 146 pontos selecionados. A implementação oficial cria retângulos expandidos e rastreia esses ROIs entre quadros, reexecutando detecção quando perde o rastreamento. A geometria 3D é uma saída opcional e carrega o metadata separado somente quando solicitada ([grafo Face Landmarker](https://github.com/google-ai-edge/mediapipe/blob/master/mediapipe/tasks/cc/vision/face_landmarker/face_landmarker_graph.cc), [grafo do detector e configuração de anchors](https://github.com/google-ai-edge/mediapipe/blob/master/mediapipe/tasks/cc/vision/face_detector/face_detector_graph.cc)). O grafo `face_landmark_cpu.pbtxt` legado usa entrada 192×192 e não deve ser copiado como contrato do modelo atual, cuja entrada inspecionada é 256×256 ([grafo legado](https://github.com/google-ai-edge/mediapipe/blob/master/mediapipe/modules/face_landmark/face_landmark_cpu.pbtxt)). Portanto, esses três arquivos não formam ainda uma API de detecção pronta para plugar no EGL.
 
 ## Runtime candidato
 
@@ -53,7 +53,7 @@ O app atual recebe quadros em `SurfaceTexture` e mantém o caminho de vídeo em 
 
 ## Próximos gates antes de aprovar
 
-1. Confirmar o significado dos tensores, decodificação de anchors/ROI, normalização e pós-processamento contra o grafo oficial; decidir se o metadata omitido é necessário e só incluí-lo após estabelecer sua licença/proveniência.
+1. Confirmar o significado dos tensores, decodificação de anchors/ROI, normalização e pós-processamento contra o grafo oficial. A trilha 2D não depende do metadata geométrico; incluí-lo apenas para efeitos 3D depois de estabelecer sua licença/proveniência.
 2. Auditar LiteRT Android 2.4.1, dependências nativas/ABI e ausência de tráfego de telemetria/download do runtime; manter o processamento funcional offline.
 3. Implementar prova isolada de detecção → landmarks com frames sintéticos e imagens de validação licenciadas; ainda não copiar os pesos aos assets nem ao APK até validar custo e integração.
 4. Integrar processamento assíncrono com prazo máximo e associação ao PTS; manter fail-closed para saída protegida.
@@ -61,4 +61,4 @@ O app atual recebe quadros em `SurfaceTexture` e mantém o caminho de vídeo em 
 
 ## Resultado
 
-Auditoria documental, hashes, versionamento e inspeção das assinaturas de tensor concluídos. Os modelos seguem fora do APK; nenhum rosto foi processado e nenhuma tarefa foi marcada. Ainda faltam confirmar a semântica e o pré/pós-processamento no grafo oficial, resolver a proveniência do metadata auxiliar, integrar/auditar o runtime e medir desempenho no telefone. `FACE-01` permanece aberto, total **10/87**.
+Auditoria documental, hashes, versionamento e inspeção das assinaturas de tensor concluídos. A fonte oficial confirmou que o metadata geométrico é opcional para a saída 3D; a trilha de máscara 2D pode prosseguir sem ele. Os modelos seguem fora do APK; nenhum rosto foi processado e nenhuma tarefa foi marcada. Ainda faltam confirmar a semântica e o pré/pós-processamento, integrar/auditar o runtime e medir desempenho no telefone; o metadata e a licença da rota 3D também precisam ser resolvidos. `FACE-01` permanece aberto, total **10/87**.
