@@ -6,7 +6,7 @@ The project uses AndroidX Media3 ExoPlayer and UI (`androidx.media3:media3-exopl
 
 ## srtdroid
 
-The project uses `io.github.thibaultbee.srtdroid:srtdroid-core:1.10.1` (Apache-2.0), which wraps the SRT library for Android. License: https://www.apache.org/licenses/LICENSE-2.0
+The project uses `io.github.thibaultbee.srtdroid:srtdroid-core:1.10.1` (Apache-2.0), which wraps the SRT library for Android. Its published 1.10.1 release lists SRT 1.5.7 and OpenSSL 3.5.1 as native dependencies; the AAR contains `libsrtdroid.so` for ARM64 and other ABIs. SRT is MPL-2.0 (https://github.com/Haivision/srt/blob/master/LICENSE); OpenSSL 3.5.1 is Apache-2.0 (https://github.com/openssl/openssl/blob/openssl-3.5.1/LICENSE.txt). The APK includes the native library supplied by this AAR, so these notices must remain with distributed builds. Sources: https://github.com/ThibaultBee/srtdroid/releases/tag/1.10.1 and https://github.com/ThibaultBee/srtdroid.
 
 ## StreamPack
 
@@ -22,4 +22,4 @@ The project uses `org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0` (Apac
 
 ## Local test tools (not redistributed)
 
-FFmpeg and OBS Studio are used as external programs for local development and validation; neither binary is included in the repository or APK. The current PC test installation uses the Gyan FFmpeg 9.1 full build (GPL-3.0 build with `libx264`) and OBS Studio 33.0.1. The synthetic source script requires FFmpeg with SRT, `drawtext`, and either `libopenh264` or `libx264`. If either program is later bundled or redistributed, review its license and required notices as a separate release task.
+FFmpeg and OBS Studio are used as external programs for local development and validation; neither binary is included in the repository or APK. The current PC test installation uses the Gyan FFmpeg 9.1 full build (GPL-3.0 build with `libx264`) and OBS Studio 33.0.3. The synthetic source script requires FFmpeg with SRT, `drawtext`, and either `libopenh264` or `libx264`. If either program is later bundled or redistributed, review its license and required notices as a separate release task.

@@ -454,8 +454,13 @@ class MainActivity : Activity() {
 
         val outputCard = card()
         outputCard.addView(label("RETORNO DE VÍDEO PARA O OBS", 11f, MUTED, bold = true), matchWrap())
+        outputCard.addView(label(
+            "No PC, configure uma fonte Media Source SRT em modo listener na porta 9999; a entrada do vídeo usa a porta 9998.",
+            12f,
+            MUTED,
+        ), matchWrap().apply { topMargin = dp(6) })
         outputEndpointField = EditText(this).apply {
-            hint = "srt://IP_LOCAL:9998?mode=caller&latency=30000&payload_size=1316&transtype=live&messageapi=1"
+            hint = "srt://IP_LOCAL:9999?mode=caller&latency=30000&payload_size=1316&transtype=live&messageapi=1"
             setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setTextColor(Color.WHITE)

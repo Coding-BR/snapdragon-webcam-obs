@@ -19,10 +19,32 @@ A webcam externa conecta somente ao PC. O agente Windows enumera e captura a câ
 | Onde ocorre o processamento | Confirmado | REDMAGIC recebe dados do PC e processa localmente. |
 | Privacidade | Confirmado | Fluxo local; sem upload para nuvem como requisito de execução. |
 | Captura no Windows | CLI candidato implementado | `tools/pc_agent.ps1` usa FFmpeg/DirectShow, calcula IDs locais a partir do moniker e oculta o identificador bruto ao listar fontes. A fonte sintética foi exercitada em SRT loopback; captura/formato físico e escolha final da API aguardam M1 e a S600L. |
-| Entrada de vídeo no Android | SRT sintético demonstrado no 0.9.0 | O PC abre listener SRT e o telefone conecta como caller (`srtdroid 1.10.1`). A topologia inversa mantinha um `accept()` nativo ativo e causava conflito de porta; o 0.9.0 usa PC listener/telefone caller e desliga retries internos do Media3. O round-trip dinâmico de 18 s recebeu 541 quadros no receptor FFmpeg. Latência e recuperação após interrupção independente ainda faltam. |
-| Saída Android → PC/OBS | SRT sintético demonstrado; versões diferem | StreamPack `3.2.1` recebe a superfície EGL de identidade e publica vídeo SRT/MPEG-TS como caller. O 0.9.0 enviou 541 quadros ao receptor FFmpeg durante 18 s; uma gravação OBS com vídeo H.264 1280×720/30 e conteúdo variável foi confirmada com o 0.8.5. Falta repetir no OBS com 0.9.0; timestamps/latência ponta a ponta, áudio e recuperação independente ainda faltam. |
+| Entrada de vídeo no Android | SRT sintético e físico demonstrados no 0.9.6 | O PC abre listener SRT e o telefone conecta como caller (`srtdroid 1.10.1`). A topologia inversa mantinha um `accept()` nativo ativo e causava conflito de porta; o app usa PC listener/telefone caller. O caminho físico da S600L completou round-trip PC → NX809J → OBS em 720p30 no 0.9.6. Latência física e recuperação após perda real de rede ainda faltam. |
+| Saída Android → PC/OBS | SRT/MPEG-TS físico demonstrado no 0.9.6 | StreamPack `3.2.1` recebe a superfície EGL de identidade e publica vídeo SRT como caller. O round-trip físico da S600L chegou ao OBS a ~30 FPS no 0.9.6. O build 0.9.7 só altera a dica visual da porta de retorno e ainda não foi inspecionado com a tela aberta. Latência física, áudio e recuperação após perda real de rede ainda faltam. |
 | Áudio | Em avaliação | Preferir áudio UAC capturado pelo PC; provar transporte e sincronismo ou manter áudio no PC com compensação. |
 | Interface Windows | CLI PowerShell inicial | `doctor`, `devices`, `formats`, `synthetic` e `camera`; executa localmente, mostra o estado no terminal e não muda o Firewall. Uma UI gráfica continua fora do MVP inicial até o fluxo M1 ser comprovado. |
+
+### Rede local, portas e firewall (configuração candidata)
+
+| Fluxo | Listener | Caller | Porta padrão |
+| --- | --- | --- | ---: |
+| PC → REDMAGIC | PC: agente de captura em SRT listener | Android: SRT caller para o IP privado do PC | UDP 9998 |
+| REDMAGIC → PC/OBS | PC/OBS: Media Source em SRT listener | Android: SRT caller para o IP privado do PC | UDP 9999 |
+
+As portas 9998 e 9999 são valores de configuração sugeridos, não serviços públicos fixos; ambos os lados precisam usar a mesma porta e URL SRT de acordo com a direção. Os harnesses de teste usam UDP 39712 (entrada) e 39713 (retorno) por padrão para separar os testes de uma sessão de uso. A URL atual usa `latency=30000`, isto é, 30 ms no parâmetro SRT, que é expresso em microssegundos.
+
+O aplicativo Android declara `INTERNET`. Os scripts não criam nem alteram regras do Firewall. Se o perfil de rede do Windows bloquear o tráfego, o operador deve permitir manualmente o executável/processo e a porta UDP escolhidos apenas na rede privada local; não encaminhar essas portas no roteador nem expor o listener à Internet. A configuração automática e o teste de negação do Firewall continuam pendentes.
+
+### Dependências diretas do Android
+
+| Artefato | Versão fixada | Licença declarada no POM |
+| --- | ---: | --- |
+| AndroidX Media3 ExoPlayer/UI | 1.11.1 | Apache-2.0 |
+| Kotlin Coroutines Android | 1.11.0 | Apache-2.0 |
+| srtdroid-core | 1.10.1 | Apache-2.0; nativo SRT 1.5.7/MPL-2.0 e OpenSSL 3.5.1/Apache-2.0 |
+| StreamPack core/SRT | 3.2.1 | Apache-2.0 |
+
+O projeto é MIT; os avisos de terceiros estão em [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). O APK inclui a biblioteca nativa fornecida pelo AAR do srtdroid. FFmpeg 9.1 full/GPL-3.0 e OBS 33.0.3 são ferramentas externas instaladas no PC e não são redistribuídas pelo projeto. O grafo completo de dependências transitivas ainda precisa de SBOM/licenças automatizadas antes de uma decisão final de distribuição; por isso `ARCH-04` permanece aberto.
 
 ## Risco de transporte conhecido
 

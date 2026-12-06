@@ -353,6 +353,14 @@ Detalhes sanitizados: [evidência de baixa latência e orientação](evidence/s6
 - **Limites** — Medição PC→PC inclui as duas pernas SRT e processamento Android; não mede exposição da webcam, OBS ou display. Sem webcam, microfone, captura de tela ou gravação de mídia. Logs locais ficaram em `%TEMP%`.
 - **Progresso** — Nenhuma tarefa foi marcada; total permanece **10/87**. Evidência: [recalibração e limites](evidence/synthetic_latency_profile_comparison_2026-12-06.md).
 
+## Build 0.9.7: dica de porta de retorno — 2026-12-06
+
+- **Alteração** — O campo de retorno do Android agora sugere UDP 9999 e informa que o OBS deve escutar nessa porta; a entrada PC → telefone usa UDP 9998. O guia no README apresenta as duas pontas com URLs SRT. Isso corrige a sugestão confusa que apontava o retorno para a porta de entrada.
+- **Build e instalação** — `:app:assembleDebug` passou; `adb install -r` retornou `Success`; o NX809J/API 36 confirmou `versionName=0.9.7`, `versionCode=25`. APK SHA-256: `AB781980B80C385A7D0FF72467633A51333C4CF0499563907AE9D6C925EF759E`. Kotlin manteve apenas os avisos conhecidos de APIs de cor de barras depreciadas.
+- **Limite** — A instalação ocorreu com o telefone bloqueado; não foi possível inspecionar a tela 0.9.7 nem repetir o fluxo de rede nesta versão. O ensaio físico visual anterior foi feito no 0.9.6. Nenhuma regra de Firewall foi criada ou alterada.
+- **Licenças/topologia** — `docs/ARCHITECTURE.md` agora lista portas candidatas, política de Firewall e licenças/versões diretas; `THIRD_PARTY_NOTICES.md` identifica SRT 1.5.7/MPL-2.0 e OpenSSL 3.5.1/Apache-2.0 incluídos via srtdroid. O SBOM transitivo ainda falta.
+- **Progresso** — Nenhuma tarefa foi marcada; total permanece **10/87**. `ARCH-04` continua aberto até comparação de transporte, metas de latência/áudio e SBOM.
+
 ## Round-trip físico da S600L no Android 0.9.6 e OBS — 2026-12-06
 
 - **Configuração** — EMEET S600L por USB somente no PC, MJPEG 1280×720@30, rotação 180° aplicada no agente Windows, NX809J/API 36 com APK 0.9.6 e SRT a 30 ms por perna. O telefone recebeu e processou o vídeo e devolveu H.264 ao PC.
