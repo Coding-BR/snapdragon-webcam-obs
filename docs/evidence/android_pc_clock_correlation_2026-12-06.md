@@ -17,6 +17,6 @@ O mapeamento usa os dois pontos de calibração e é rejeitado se o intervalo n�
 
 - PowerShell 5.1 analisou os três scripts alterados sem erros de sintaxe; `git diff --check` passou.
 - Uma verificação sintética local conferiu três tipos de linha (buffer do player, estatística SRT e `frame_timing`) e calculou corretamente a janela de idades conhecida.
-- Uma calibração somente de relógio, sem iniciar o app ou abrir câmera, executou sete consultas ao NX809J conectado por ADB. A amostra selecionada teve RTT de **28,84 ms** e incerteza estimada de **±15,42 ms**. Uma sonda anterior que iniciava um processo `adb shell` por consulta chegou a 127,27 ms de RTT; o shell persistente reduziu esse custo.
+- Duas calibrações somente de relógio, sem iniciar o app ou abrir câmera, executaram sete consultas cada ao NX809J conectado por ADB. As amostras selecionadas tiveram RTT de **28,84 ms** e **28,58 ms**, com incertezas estimadas de **±15,42 ms** e **±15,29 ms**. Uma sonda anterior que iniciava um processo `adb shell` por consulta chegou a 127,27 ms de RTT; o shell persistente reduziu esse custo.
 
 Esses números verificam o transporte da leitura do relógio, não medem vídeo nem latência do aplicativo. O NX809J estava bloqueado nesta verificação; nenhum fluxo de câmera ou mídia foi iniciado e nenhuma tarefa do plano foi marcada. O total continua **10/87**. A primeira execução sintética/física posterior precisa confirmar os valores de correlação sob streaming; a webcam permanece conectada somente ao PC.
