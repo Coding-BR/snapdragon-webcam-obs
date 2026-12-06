@@ -187,8 +187,8 @@ if ($TransportMode -eq 'caller') {
     }
 }
 $latencyMicroseconds = $LatencyMilliseconds * 1000
-if ($TraceFrames -and $Mode -ne 'synthetic') {
-    throw '-TraceFrames is only supported by the synthetic source; it never opens a camera.'
+if ($TraceFrames -and $Mode -notin @('synthetic', 'camera')) {
+    throw '-TraceFrames is supported only by synthetic or camera sources.'
 }
 $device = if ($Mode -eq 'camera') { Resolve-DirectShowVideoDevice } else { $null }
 
@@ -212,7 +212,19 @@ if ($Mode -eq 'synthetic') {
     if ($TraceFrames) { Write-Host 'TraceFrames enabled: source-frame events use the PC monotonic Stopwatch clock.' }
 } else {
     $arguments += @('-f', 'dshow', '-video_size', "${Width}x${Height}", '-framerate', "$Fps", '-i', "video=$($device.DeviceReference)")
-    if ($CameraRotationDegrees -eq 180) { $arguments += @('-vf', 'hflip,vflip') }
+    $filterParts = @()
+    if ($CameraRotationDegrees -eq 180) { $filterParts += @('hflip', 'vflip') }
+    if ($TraceFrames) {
+        $filterParts += 'drawbox=x=32:y=96:w=264:h=32:color=black:t=fill'
+        for ($bit = 0; $bit -lt 16; $bit++) {
+            $bitX = 34 + (16 * $bit)
+            $divisor = 1 -shl $bit
+            $filterParts += "drawbox=x=${bitX}:y=100:w=10:h=24:color=white:t=fill:enable='gte(mod(floor(n/${divisor}),2),1)'"
+        }
+        $filterParts += 'showinfo'
+        Write-Host 'TraceFrames enabled on the physical camera: a temporary 16-bit marker is overlaid in memory and the returned video is discarded.'
+    }
+    if ($filterParts.Count) { $arguments += @('-vf', ($filterParts -join ',')) }
     Write-Host "Captura DirectShow solicitada: $($device.DisplayName) - ${Width}x${Height}@${Fps}; rotacao no PC: ${CameraRotationDegrees} graus. Confirme o modo negociado no log FFmpeg."
 }
 

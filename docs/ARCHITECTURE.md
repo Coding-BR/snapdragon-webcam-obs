@@ -18,11 +18,19 @@ A webcam externa conecta somente ao PC. O agente Windows enumera e captura a câ
 | Onde a webcam conecta | Confirmado | USB do PC, nunca do telefone. |
 | Onde ocorre o processamento | Confirmado | REDMAGIC recebe dados do PC e processa localmente. |
 | Privacidade | Confirmado | Fluxo local; sem upload para nuvem como requisito de execução. |
-| Captura no Windows | CLI candidato implementado | `tools/pc_agent.ps1` usa FFmpeg/DirectShow, calcula IDs locais a partir do moniker e oculta o identificador bruto ao listar fontes. A fonte sintética foi exercitada em SRT loopback; captura/formato físico e escolha final da API aguardam M1 e a S600L. |
-| Entrada de vídeo no Android | SRT sintético e físico demonstrados no 0.9.7 | O PC abre listener SRT e o telefone conecta como caller (`srtdroid 1.10.1`). A topologia inversa mantinha um `accept()` nativo ativo e causava conflito de porta; o app usa PC listener/telefone caller. A S600L completou PC → NX809J → OBS em 720p30 no 0.9.7. Latência física e recuperação após perda real de rede ainda faltam. |
-| Saída Android → PC/OBS | SRT/MPEG-TS físico demonstrado no 0.9.7 | StreamPack `3.2.1` recebe a superfície EGL de identidade e publica vídeo SRT como caller. O round-trip físico da S600L chegou ao OBS a ~30 FPS no 0.9.7. A tela do app não foi inspecionada visualmente; latência física, áudio e recuperação após perda real de rede ainda faltam. |
+| Transporte de mídia | SRT candidato medido | O vídeo PC↔Android já trafega pela LAN em SRT; a câmera usa USB somente até o PC. Com a S600L em 720p30, o retorno físico ficou p50/p95 297/328 ms e a primeira imagem levou 6,6 s. A meta p95 de 250 ms ainda falha. |
+| LocalSend | Não usado como transporte de mídia | O protocolo define descoberta UDP multicast e transferência de arquivos por REST HTTP(S). A descoberta pode inspirar pareamento PC↔Android; mídia em tempo real exige transporte separado. |
+| Captura no Windows | CLI candidato implementado | `tools/pc_agent.ps1` usa FFmpeg/DirectShow, calcula IDs locais a partir do moniker e oculta o identificador bruto ao listar fontes. A S600L foi capturada por USB no PC em MJPEG 1280×720@30; a escolha final da API aguarda M1. |
+| Entrada de vídeo no Android | SRT sintético e físico demonstrados no 0.9.7 | O PC abre listener SRT e o telefone conecta como caller (`srtdroid 1.10.1`). A topologia inversa mantinha um `accept()` nativo ativo e causava conflito de porta; o app usa PC listener/telefone caller. A S600L completou PC → NX809J → OBS em 720p30 no 0.9.7. A primeira imagem física levou 6,6 s e o p95 pós-DirectShow foi 328 ms; a meta ainda não passou. Recuperação após perda real de Wi‑Fi segue pendente. |
+| Saída Android → PC/OBS | SRT/MPEG-TS físico demonstrado no 0.9.7 | StreamPack `3.2.1` recebe a superfície EGL de identidade e publica vídeo SRT como caller. O round-trip físico da S600L chegou ao OBS a ~30 FPS no 0.9.7. A interface do app não foi inspecionada; o fluxo físico mediu p50/p95 297/328 ms. Áudio e recuperação após perda real de rede ainda faltam. |
 | Áudio | Em avaliação | Preferir áudio UAC capturado pelo PC; provar transporte e sincronismo ou manter áudio no PC com compensação. |
 | Interface Windows | CLI PowerShell inicial | `doctor`, `devices`, `formats`, `synthetic` e `camera`; executa localmente, mostra o estado no terminal e não muda o Firewall. Uma UI gráfica continua fora do MVP inicial até o fluxo M1 ser comprovado. |
+
+### Wi‑Fi, SRT e LocalSend
+
+O cabo USB conecta a EMEET ao PC; não transporta o vídeo do PC ao telefone. A entrada PC → Android e o retorno Android → PC usam Wi‑Fi/SRT. No ensaio físico, o NX809J reportou 2462 MHz (canal 11, banda de 2,4 GHz), com 914 IDs de quadro pareados em 30 s e ~30 FPS. Isso demonstra que o fluxo medido foi sustentado, mas não mede a taxa máxima, jitter ou perda da rede. Repetir em 5 GHz, se disponível, ajuda a separar influência da rádio.
+
+O [protocolo LocalSend](https://github.com/localsend/protocol/blob/main/README.md) define anúncios de descoberta via UDP multicast e sessões de transferência de arquivos por HTTP(S). Seus conceitos de descoberta e identificação local podem ser reaproveitados em uma etapa separada. O protocolo de arquivo não substitui SRT nem fornece a política de timestamps, descarte de quadros e filas necessária para streaming A/V contínuo.
 
 ### Rede local, portas e firewall (configuração candidata)
 
@@ -72,7 +80,7 @@ Hipótese de implementação a medir: SRT/MPEG-TS nas duas pernas. WebRTC contin
 
 ## Comparativo de transporte (medições pendentes)
 
-- **SRT direto** — `srtdroid` fornece socket SRT Android e já está integrado na entrada; StreamPack fornece a saída SRT pela superfície EGL. O OBS recebeu e gravou o fluxo sintético de ponta a ponta em MPEG-TS/H.264 durante 18 s, sem relay adicional. Ainda faltam medir latência, recuperação, áudio e recursos antes de aprovar M1.
+- **SRT direto** — `srtdroid` fornece socket SRT Android e já está integrado na entrada; StreamPack fornece a saída SRT pela superfície EGL. O OBS recebeu e gravou o fluxo sintético de ponta a ponta em MPEG-TS/H.264 durante 18 s, sem relay adicional. No caminho físico da S600L em 720p30, o p95 pós-DirectShow foi 328 ms e a primeira imagem levou 6,6 s; latência-alvo, recuperação, áudio e recursos ainda precisam passar antes de aprovar M1.
 - **WebRTC/WHIP** — A documentação do OBS apresenta WHIP como publicação do OBS para um endpoint/serviço WHIP, com URL e bearer token; isso não corresponde a uma fonte WebRTC local nativa na cena do OBS. Para PC → Android e retorno Android → OBS, seria necessário implementar negociação e sinalização e adicionar um receptor compatível no OBS ou um relay. MediaMTX documenta WebRTC e SRT, mas sua inclusão acrescentaria um processo local, configuração e portas de serviço.
 - **Direção provisória** — Continuar medindo SRT direto, já demonstrado no caminho PC → Android → OBS. Manter WebRTC como alternativa se a medição no aparelho não atingir as metas de latência/reconexão. Essa é uma inferência de integração; ainda não é uma decisão M1 nem substitui medições de latência, CPU, cópias, áudio e reconexão.
 - **Android e rede local** — O app compila com SDK 37, mas atualmente aponta `targetSdk 35`; as proteções de rede local do Android 17/API 37 são obrigatórias para apps que também apontam target 37 ou superior. Antes de elevar o target, declarar e solicitar `ACCESS_LOCAL_NETWORK` em runtime e validar negação/revogação. Para target abaixo de 37, a documentação atual indica concessão implícita temporária; não adicionar a permissão antes da mudança de target.
@@ -86,7 +94,7 @@ O frame que sai do agente deve transportar timestamp monotônico, dimensão, FPS
 - **Agente Windows:** captura UVC, controles UVC, HID de luz documentada, áudio UAC, descoberta/configuração local, envio ao telefone, diagnósticos e fonte sintética.
 - **Aplicativo Android:** receiver de rede, decoder, frame pipeline, GPU/filtros/IA opcional, encoder e envio da composição final. Sem permissão de câmera e sem dependência de root.
 - **OBS no PC:** consome a saída processada e é o ponto de validação visual e de latência.
-- **Testes:** usar fonte sintética até a S600L chegar. Teste sintético nunca prova compatibilidade física UVC/HID.
+- **Testes:** combinar fonte sintética reproduzível e testes físicos da S600L no USB do PC. Teste sintético nunca prova compatibilidade física UVC/HID.
 
 ## Critérios de aceitação por perfil
 
