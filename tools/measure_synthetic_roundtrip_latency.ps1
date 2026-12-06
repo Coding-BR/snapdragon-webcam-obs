@@ -55,7 +55,12 @@ namespace SnapdragonLatency {
     public sealed class FrameSample {
         public int FrameId { get; private set; }
         public long ReturnQpc { get; private set; }
-        public FrameSample(int frameId, long returnQpc) { FrameId = frameId; ReturnQpc = returnQpc; }
+        public int FrameOrdinal { get; private set; }
+        public FrameSample(int frameId, long returnQpc, int frameOrdinal) {
+            FrameId = frameId;
+            ReturnQpc = returnQpc;
+            FrameOrdinal = frameOrdinal;
+        }
     }
 
     public sealed class FrameReader {
@@ -76,6 +81,7 @@ namespace SnapdragonLatency {
 
         private void ReadFrames() {
             var frame = new byte[frameBytes];
+            var frameOrdinal = 0;
             try {
                 while (!cancellation.IsCancellationRequested) {
                     int offset = 0;
@@ -90,7 +96,7 @@ namespace SnapdragonLatency {
                         int pixelIndex = (16 * frameWidth) + 7 + (16 * bit);
                         if (frame[pixelIndex] >= 128) frameId |= (1 << bit);
                     }
-                    samples.Enqueue(new FrameSample(frameId, Stopwatch.GetTimestamp()));
+                    samples.Enqueue(new FrameSample(frameId, Stopwatch.GetTimestamp(), frameOrdinal++));
                 }
             } catch (OperationCanceledException) { }
               catch (IOException) { }
@@ -445,7 +451,7 @@ try {
     $receiverArguments = @(
         '-hide_banner', '-nostats', '-loglevel', 'info', '-fflags', '+nobuffer', '-flags', 'low_delay',
         '-i', $receiverUrl,
-        '-vf', 'crop=264:32:32:96,format=gray',
+        '-vf', 'crop=264:32:32:96,format=gray,showinfo',
         '-an', '-fps_mode', 'passthrough', '-pix_fmt', 'gray', '-f', 'rawvideo', 'pipe:1'
     )
     $receiverInfo.Arguments = ($receiverArguments | ForEach-Object {
@@ -588,6 +594,16 @@ paths:
     $receiverStderr = $receiverStderrTask.GetAwaiter().GetResult()
     $receiverStderrPath = Join-Path $testDirectory 'receiver.stderr.log'
     Set-Content -LiteralPath $receiverStderrPath -Value $receiverStderr -Encoding UTF8
+    $returnPtsByOrdinal = [System.Collections.Generic.Dictionary[int, object]]::new()
+    foreach ($match in [regex]::Matches($receiverStderr, 'showinfo_\d+ @ .*?\bn:\s*(\d+)\s+pts:\s*(-?\d+)\s+pts_time:\s*(-?(?:\d+(?:\.\d*)?|\.\d+))')) {
+        $ordinal = [int]$match.Groups[1].Value
+        if (-not $returnPtsByOrdinal.ContainsKey($ordinal)) {
+            $returnPtsByOrdinal[$ordinal] = [pscustomobject]@{
+                Pts = [long]$match.Groups[2].Value
+                PtsTimeSeconds = [double]::Parse($match.Groups[3].Value, [System.Globalization.CultureInfo]::InvariantCulture)
+            }
+        }
+    }
     $receiverVideoMetadata = @($receiverStderr -split "`r?`n" | Where-Object { $_ -match 'Stream #0:\d+.*?Video:' } | Select-Object -First 1)
     if ($receiverVideoMetadata.Count) { Write-Host "Return stream metadata: $($receiverVideoMetadata[0].Trim())" }
     if (-not $agent.HasExited) {
@@ -600,10 +616,22 @@ paths:
     $agentLog = if (Test-Path -LiteralPath $agentStdout) { Get-Content -LiteralPath $agentStdout -Raw } else { '' }
 
     $sourceEvents = [System.Collections.Generic.Dictionary[int, System.Collections.Generic.List[long]]]::new()
+    $sourceFrameTimestampRecords = [System.Collections.Generic.List[object]]::new()
     foreach ($match in [regex]::Matches($agentLog, 'source_frame_qpc=(\d+)\s+frame_id=(\d+)')) {
         $id = [int]$match.Groups[2].Value
         if (-not $sourceEvents.ContainsKey($id)) { $sourceEvents[$id] = [System.Collections.Generic.List[long]]::new() }
         $sourceEvents[$id].Add([long]$match.Groups[1].Value)
+    }
+    foreach ($match in [regex]::Matches($agentLog, 'source_frame_qpc=(\d+)\s+frame_id=(\d+).*?\bpts:\s*(-?\d+)\s+pts_time:\s*(-?(?:\d+(?:\.\d*)?|\.\d+))')) {
+        $sourceFrameTimestampRecords.Add([pscustomobject]@{
+            FrameId = [int]$match.Groups[2].Value
+            SourceQpc = [long]$match.Groups[1].Value
+            SourcePts = [long]$match.Groups[3].Value
+            SourcePtsTimeSeconds = [double]::Parse($match.Groups[4].Value, [System.Globalization.CultureInfo]::InvariantCulture)
+        })
+    }
+    if ($sourceFrameTimestampRecords.Count) {
+        $sourceFrameTimestampRecords | Export-Csv -NoTypeInformation -Delimiter ';' -Encoding UTF8 (Join-Path $testDirectory 'source_frame_timestamps.csv')
     }
     $latencySamplesMs = [System.Collections.Generic.List[double]]::new()
     $latencyRecords = [System.Collections.Generic.List[object]]::new()
@@ -614,10 +642,113 @@ paths:
         if (-not $matchingSourceQpc.Count) { continue }
         $ageMs = ($sample.ReturnQpc - [long]$matchingSourceQpc[0]) * 1000.0 / [System.Diagnostics.Stopwatch]::Frequency
         $latencySamplesMs.Add($ageMs)
-        $latencyRecords.Add([pscustomobject]@{ FrameId = $sample.FrameId; ReturnQpc = $sample.ReturnQpc; AgeMs = $ageMs })
+        $latencyRecords.Add([pscustomobject]@{ FrameOrdinal = $sample.FrameOrdinal; FrameId = $sample.FrameId; ReturnQpc = $sample.ReturnQpc; AgeMs = $ageMs })
         [void]$seenFrames.Add([string]$sample.FrameId)
     }
     Add-FrameDelayVariation -Records $latencyRecords.ToArray()
+    $returnFrameTimestampRecords = foreach ($sample in $frameSamples) {
+        $returnPts = if ($returnPtsByOrdinal.ContainsKey([int]$sample.FrameOrdinal)) {
+            $returnPtsByOrdinal[[int]$sample.FrameOrdinal]
+        } else { $null }
+        [pscustomobject]@{
+            FrameOrdinal = $sample.FrameOrdinal
+            FrameId = $sample.FrameId
+            ReturnQpc = $sample.ReturnQpc
+            ReturnPts = if ($null -ne $returnPts) { $returnPts.Pts } else { '' }
+            ReturnPtsTimeSeconds = if ($null -ne $returnPts) { $returnPts.PtsTimeSeconds.ToString('F6', [System.Globalization.CultureInfo]::InvariantCulture) } else { '' }
+        }
+    }
+    if ($returnFrameTimestampRecords.Count) {
+        $returnFrameTimestampRecords | Export-Csv -NoTypeInformation -Delimiter ';' -Encoding UTF8 (Join-Path $testDirectory 'return_frame_timestamps.csv')
+    }
+    $playerMetadataMatches = [regex]::Matches($phoneLog, '(?m)^(?<epoch>\d+)\s+player_video_frame_metadata\s+(?<fields>.*)$')
+    $playerFrameStageRecords = [System.Collections.Generic.List[object]]::new()
+    $clockMapping = Get-AndroidPcClockMapping -StartCalibration $clockCalibrationStart -EndCalibration $clockCalibrationEnd
+    $returnFramesByPtsUs = [System.Collections.Generic.Dictionary[long, System.Collections.Generic.List[object]]]::new()
+    foreach ($returnRecord in $returnFrameTimestampRecords) {
+        if ([string]::IsNullOrWhiteSpace([string]$returnRecord.ReturnPtsTimeSeconds)) { continue }
+        $returnPtsUs = [long][Math]::Round([double]$returnRecord.ReturnPtsTimeSeconds * 1_000_000.0)
+        if (-not $returnFramesByPtsUs.ContainsKey($returnPtsUs)) {
+            $returnFramesByPtsUs[$returnPtsUs] = [System.Collections.Generic.List[object]]::new()
+        }
+        $returnFramesByPtsUs[$returnPtsUs].Add($returnRecord)
+    }
+    foreach ($metadataMatch in $playerMetadataMatches) {
+        $fields = @{}
+        foreach ($fieldMatch in [regex]::Matches($metadataMatch.Groups['fields'].Value, '(?<key>[A-Za-z0-9_]+)=(?<value>[^\s]+)')) {
+            $fields[$fieldMatch.Groups['key'].Value] = $fieldMatch.Groups['value'].Value
+        }
+        if (-not $clockMapping.IsValid -or -not $fields.ContainsKey('presentation_time_us') -or
+            -not $fields.ContainsKey('callback_nano_time_ns') -or -not $fields.ContainsKey('release_time_ns')) { continue }
+        $presentationTimeUs = [long]$fields['presentation_time_us']
+        $returnRecord = $null
+        $matchedPtsUs = $presentationTimeUs
+        $ptsMatchDeltaUs = 0L
+        if (-not $returnFramesByPtsUs.ContainsKey($presentationTimeUs)) {
+            $closest = $returnFramesByPtsUs.Keys | ForEach-Object {
+                [pscustomobject]@{ PtsUs = [long]$_; DeltaUs = [Math]::Abs([long]$_ - $presentationTimeUs) }
+            } | Sort-Object DeltaUs | Select-Object -First 1
+            if ($null -eq $closest -or $closest.DeltaUs -gt 1_000) { continue }
+            $matchedPtsUs = [long]$closest.PtsUs
+            $ptsMatchDeltaUs = [long]$closest.DeltaUs
+        }
+        $eventEpochMs = [double]::Parse($metadataMatch.Groups['epoch'].Value, [System.Globalization.CultureInfo]::InvariantCulture)
+        $callbackPcQpc = [double]$clockCalibrationStart.PcQpc +
+            (($eventEpochMs - [double]$clockCalibrationStart.AndroidEpochMs) * [double]$clockMapping.QpcPerAndroidMs)
+        $returnRecord = @($returnFramesByPtsUs[$matchedPtsUs] | Sort-Object {
+            [Math]::Abs([double]$_.ReturnQpc - $callbackPcQpc)
+        } | Select-Object -First 1)[0]
+        $matchingSourceRecords = @($sourceFrameTimestampRecords | Where-Object {
+            $_.FrameId -eq $returnRecord.FrameId -and $_.SourceQpc -le $returnRecord.ReturnQpc
+        } | Sort-Object SourceQpc -Descending | Select-Object -First 1)
+        if (-not $matchingSourceRecords.Count) { continue }
+        $sourceQpc = [double]$matchingSourceRecords[0].SourceQpc
+        $returnQpc = [double]$returnRecord.ReturnQpc
+        $callbackToReturnMs = ($returnQpc - $callbackPcQpc) * 1000.0 / [System.Diagnostics.Stopwatch]::Frequency
+        $sourceToCallbackMs = ($callbackPcQpc - $sourceQpc) * 1000.0 / [System.Diagnostics.Stopwatch]::Frequency
+        $releaseTimeNs = [long]$fields['release_time_ns']
+        $callbackNanoTimeNs = [long]$fields['callback_nano_time_ns']
+        $releasePcQpc = $null
+        $sourceToReleaseMs = $null
+        $releaseToReturnMs = $null
+        if ($releaseTimeNs -ne [long]::MinValue -and $releaseTimeNs -ne ([long]::MinValue + 1)) {
+            $releaseEpochMs = $eventEpochMs + (($releaseTimeNs - $callbackNanoTimeNs) / 1_000_000.0)
+            $releasePcQpc = [double]$clockCalibrationStart.PcQpc +
+                (($releaseEpochMs - [double]$clockCalibrationStart.AndroidEpochMs) * [double]$clockMapping.QpcPerAndroidMs)
+            $sourceToReleaseMs = ($releasePcQpc - $sourceQpc) * 1000.0 / [System.Diagnostics.Stopwatch]::Frequency
+            $releaseToReturnMs = ($returnQpc - $releasePcQpc) * 1000.0 / [System.Diagnostics.Stopwatch]::Frequency
+        }
+        $playerFrameStageRecords.Add([pscustomobject]@{
+            PresentationTimeUs = $presentationTimeUs
+            ReturnPtsTimeUs = $matchedPtsUs
+            PtsMatchDeltaUs = $ptsMatchDeltaUs
+            FrameId = $returnRecord.FrameId
+            SourcePtsTimeSeconds = $matchingSourceRecords[0].SourcePtsTimeSeconds
+            SourceQpc = [long]$sourceQpc
+            CallbackEpochMs = $eventEpochMs
+            CallbackPcQpc = [long]$callbackPcQpc
+            ReleaseTimeNs = $releaseTimeNs
+            CallbackNanoTimeNs = $callbackNanoTimeNs
+            SourceToCallbackMs = [Math]::Round($sourceToCallbackMs, 3)
+            CallbackToReturnMs = [Math]::Round($callbackToReturnMs, 3)
+            SourceToReleaseMs = if ($null -ne $sourceToReleaseMs) { [Math]::Round($sourceToReleaseMs, 3) } else { '' }
+            ReleaseToReturnMs = if ($null -ne $releaseToReturnMs) { [Math]::Round($releaseToReturnMs, 3) } else { '' }
+            EndToEndMs = [Math]::Round(($returnQpc - $sourceQpc) * 1000.0 / [System.Diagnostics.Stopwatch]::Frequency, 3)
+            PlayerSpeed = if ($fields.ContainsKey('speed')) { $fields['speed'] } else { '' }
+        })
+    }
+    if ($playerFrameStageRecords.Count) {
+        $playerFrameStageCsv = Join-Path $testDirectory 'player_frame_stage_latency.csv'
+        $playerFrameStageRecords | Export-Csv -NoTypeInformation -Delimiter ';' -Encoding UTF8 $playerFrameStageCsv
+        $sourceToCallback = [double[]]@($playerFrameStageRecords | ForEach-Object { [double]$_.SourceToCallbackMs })
+        $callbackToReturn = [double[]]@($playerFrameStageRecords | ForEach-Object { [double]$_.CallbackToReturnMs })
+        Write-Host ("PTS-matched rendered frames: {0}/{1}; source→player callback p50/p95={2:F1}/{3:F1} ms; callback→PC return p50/p95={4:F1}/{5:F1} ms; stage CSV: {6}" -f `
+            $playerFrameStageRecords.Count, $playerMetadataMatches.Count,
+            (Get-Percentile $sourceToCallback 0.50), (Get-Percentile $sourceToCallback 0.95),
+            (Get-Percentile $callbackToReturn 0.50), (Get-Percentile $callbackToReturn 0.95), $playerFrameStageCsv)
+    } else {
+        Write-Warning "No player render callbacks matched output MPEG-TS PTS within 1 ms. Player callbacks=$($playerMetadataMatches.Count); return PTS=$($returnFramesByPtsUs.Count). Stage attribution is inconclusive."
+    }
 
     $playerBuffers = [System.Collections.Generic.List[int]]::new()
     $loadControlBuffers = [System.Collections.Generic.List[int]]::new()
@@ -634,6 +765,8 @@ paths:
         -CsvPath (Join-Path $testDirectory 'android_pc_clock_correlation.csv') `
         -NearbyWindowSeconds 1.0)
     Write-SrtDiagnosticSummary -Samples $srtDiagnosticSamples -CsvPath (Join-Path $testDirectory 'srt_link_samples.csv')
+    $playerFrameMetadataCount = [regex]::Matches($phoneLog, '(?m)^\d+\s+player_video_frame_metadata\s+').Count
+    Write-Host "Frame PTS traces: player callbacks=$playerFrameMetadataCount; return frames with FFmpeg PTS=$($returnPtsByOrdinal.Count); source frames with QPC/PTS=$($sourceFrameTimestampRecords.Count)."
     Write-Host "Returned marker frames sampled in memory: $($frameSamples.Count)"
     Write-Host "Unique frame IDs paired source → return: $($seenFrames.Count)"
     if ($latencySamplesMs.Count) {
@@ -658,6 +791,7 @@ paths:
                 $variationEwmaText = ([double]$record.FrameDelayVariationEwmaMs).ToString('F2', [System.Globalization.CultureInfo]::InvariantCulture)
             }
             [pscustomobject]@{
+                FrameOrdinal = $record.FrameOrdinal
                 FrameId = $record.FrameId
                 ElapsedSeconds = ([double]$record.ElapsedSeconds).ToString('F2', [System.Globalization.CultureInfo]::InvariantCulture)
                 AgeMs = ([double]$record.AgeMs).ToString('F2', [System.Globalization.CultureInfo]::InvariantCulture)

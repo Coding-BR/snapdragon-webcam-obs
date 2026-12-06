@@ -338,6 +338,8 @@ function Write-AndroidPcClockCorrelation {
             $metric = $eventName
         } elseif ($eventName -eq 'caller_connected') {
             $metric = 'srt_input_connection'
+        } elseif ($eventName -eq 'player_video_frame_metadata') {
+            $metric = 'player_video_frame'
         } elseif ($fields -match '(?:^|\s)player_buffered_duration_ms=') {
             $metric = 'player_buffer'
         } else {
@@ -386,6 +388,10 @@ function Write-AndroidPcClockCorrelation {
             NearbyAgeP95Ms = & $formatNumber $nearbyP95
             PlayerBufferedDurationMs = if ($fieldValues.ContainsKey('player_buffered_duration_ms')) { $fieldValues['player_buffered_duration_ms'] } else { '' }
             PlayerPlaybackSpeed = if ($fieldValues.ContainsKey('player_speed')) { $fieldValues['player_speed'] } else { '' }
+            PlayerPresentationTimeUs = if ($fieldValues.ContainsKey('presentation_time_us')) { $fieldValues['presentation_time_us'] } else { '' }
+            PlayerReleaseTimeNs = if ($fieldValues.ContainsKey('release_time_ns')) { $fieldValues['release_time_ns'] } else { '' }
+            PlayerRenderCallbackElapsedRealtimeNs = if ($fieldValues.ContainsKey('callback_elapsed_realtime_ns')) { $fieldValues['callback_elapsed_realtime_ns'] } else { '' }
+            PlayerRenderCallbackNanoTimeNs = if ($fieldValues.ContainsKey('callback_nano_time_ns')) { $fieldValues['callback_nano_time_ns'] } else { '' }
             LoadControlBufferedMs = if ($fieldValues.ContainsKey('load_control_buffered_ms')) { $fieldValues['load_control_buffered_ms'] } else { '' }
             RttMs = if ($fieldValues.ContainsKey('rtt_ms')) { $fieldValues['rtt_ms'] } else { '' }
             RttVariationEwmaMs = if ($fieldValues.ContainsKey('rtt_variation_ewma_ms')) { $fieldValues['rtt_variation_ewma_ms'] } else { '' }
@@ -404,7 +410,7 @@ function Write-AndroidPcClockCorrelation {
     if ($rows.Count) {
         $rows | Export-Csv -NoTypeInformation -Delimiter ';' -Encoding UTF8 $CsvPath
     } else {
-        Set-Content -LiteralPath $CsvPath -Value 'Metric;AndroidEpochMs;AndroidElapsedRealtimeNs;PcElapsedSeconds;ClockUncertaintyMs;NearbyWindowSeconds;NearbyAgeSampleCount;NearbyAgeP50Ms;NearbyAgeP95Ms;PlayerBufferedDurationMs;PlayerPlaybackSpeed;LoadControlBufferedMs;RttMs;RttVariationEwmaMs;SocketBufferMs;RequestedSrtLatencyMs;NegotiatedReceiverLatencyMs;NegotiatedPeerLatencyMs;TsbpdDelayMs;LostPacketsTotal;RetransmittedPacketsTotal;DroppedPacketsTotal;RawFields' -Encoding UTF8
+        Set-Content -LiteralPath $CsvPath -Value 'Metric;AndroidEpochMs;AndroidElapsedRealtimeNs;PcElapsedSeconds;ClockUncertaintyMs;NearbyWindowSeconds;NearbyAgeSampleCount;NearbyAgeP50Ms;NearbyAgeP95Ms;PlayerBufferedDurationMs;PlayerPlaybackSpeed;PlayerPresentationTimeUs;PlayerReleaseTimeNs;PlayerRenderCallbackElapsedRealtimeNs;PlayerRenderCallbackNanoTimeNs;LoadControlBufferedMs;RttMs;RttVariationEwmaMs;SocketBufferMs;RequestedSrtLatencyMs;NegotiatedReceiverLatencyMs;NegotiatedPeerLatencyMs;TsbpdDelayMs;LostPacketsTotal;RetransmittedPacketsTotal;DroppedPacketsTotal;RawFields' -Encoding UTF8
     }
 
     $uncertaintyBoundMs = [Math]::Max([double]$StartCalibration.UncertaintyMs, [double]$EndCalibration.UncertaintyMs) + 1.0

@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import android.text.InputType
 import android.view.Gravity
@@ -44,6 +45,7 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.video.VideoFrameMetadataListener
 import com.codingbr.snapdragonweblab.diagnostics.RuntimeDiagnosticsSampler
 import com.codingbr.snapdragonweblab.transport.discovery.DiscoveredPc
 import com.codingbr.snapdragonweblab.transport.discovery.PcDiscoveryReceiver
@@ -137,6 +139,7 @@ class MainActivity : Activity() {
     private var currentImageAdjustments = ImageAdjustments.ORIGINAL
     private var updatingImageControls = false
     private var player: ExoPlayer? = null
+    private var playerFrameMetadataCounter = 0L
     private var playerBufferedDurationMs = 0L
     private val lowLatencyLoadControl = LowLatencyStreamingLoadControl()
     private lateinit var frameBridge: EglFrameBridge
@@ -274,6 +277,25 @@ class MainActivity : Activity() {
             .setRenderersFactory(LowLatencyMediaCodecRenderersFactory(this, ::recordDebugSrtEvent))
             .build().also { exoPlayer ->
             exoPlayer.volume = 0f
+            exoPlayer.setVideoFrameMetadataListener(
+                VideoFrameMetadataListener { presentationTimeUs, releaseTimeNs, format, _ ->
+                    if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                        playerFrameMetadataCounter += 1L
+                        if (playerFrameMetadataCounter % PLAYER_FRAME_METADATA_SAMPLE_INTERVAL == 0L) {
+                            val callbackElapsedRealtimeNs = SystemClock.elapsedRealtimeNanos()
+                            val callbackNanoTimeNs = System.nanoTime()
+                            recordDebugSrtEvent(
+                                "player_video_frame_metadata sample_index=$playerFrameMetadataCounter " +
+                                    "presentation_time_us=$presentationTimeUs release_time_ns=$releaseTimeNs " +
+                                    "callback_elapsed_realtime_ns=$callbackElapsedRealtimeNs " +
+                                    "callback_nano_time_ns=$callbackNanoTimeNs " +
+                                    "speed=${exoPlayer.playbackParameters.speed} " +
+                                    "width=${format.width} height=${format.height}"
+                            )
+                        }
+                    }
+                }
+            )
             exoPlayer.addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     recordDebugSrtEvent("player_state value=$playbackState is_playing=${exoPlayer.isPlaying}")
@@ -869,6 +891,7 @@ class MainActivity : Activity() {
     }
 
     private fun startInputConnection(isRetry: Boolean) {
+        playerFrameMetadataCounter = 0L
         val raw = (if (isRetry) activeInputEndpoint else null)
             ?: endpointField.text.toString().trim()
         val uri = Uri.parse(raw)
@@ -1537,6 +1560,7 @@ class MainActivity : Activity() {
         private const val MAX_OUTPUT_FRAME_RATE = 60
         private const val TAG = "SnapdragonWebcam"
         private const val MAX_DIAGNOSTICS_BYTES = 512 * 1024L
+        private const val PLAYER_FRAME_METADATA_SAMPLE_INTERVAL = 5L
         private const val SRT_METRICS_SAMPLE_INTERVAL_MS = 1_000L
         private const val RTSP_RECEIVE_TIMEOUT_MS = 4_000L
         private val SUPPORTED_INPUT_SCHEMES = setOf("srt", "rtsp")
