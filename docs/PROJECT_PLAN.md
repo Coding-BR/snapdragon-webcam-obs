@@ -247,3 +247,10 @@ O trabalho deve seguir M1 antes de fixar a arquitetura do agente em M2. M2 e M3 
 - [OBS: guia de SRT](https://obsproject.com/kb/srt-protocol-streaming-guide)
 - [RootEncoder: código SRT](https://github.com/pedroSG94/RootEncoder/blob/master/library/src/main/java/com/pedro/library/srt/SrtStream.kt)
 - [RootEncoder: discussão sobre recepção SRT no Android](https://github.com/pedroSG94/RootEncoder/discussions/1979)
+
+## Controle de gamma EGL — 2026-12-06
+
+- **Implementação** — Android 0.10.0 (`versionCode=28`) adiciona gamma de 0,50 a 2,00 ao controle Manual. O shader aplica `pow(clamp(color), 1/gamma)` após brilho, contraste e saturação; gamma 1,00 é neutro, e Pouca luz inicia em 1,15. Original permanece em bypass. Prévia e encoder usam o mesmo shader.
+- **Build/instalação** — `:app:assembleDebug` passou; `adb install -r -d` retornou `Success`; o NX809J confirmou `versionName=0.10.0`, `versionCode=28`. APK SHA-256 `4B627DFB6B981844A08304F47D087091BD0D92A8E08B7E41632B3CC872A2D9E3`.
+- **Validação pendente** — A tela estava bloqueada (`mDreamingLockscreen=true`). Não foi iniciada sessão nem inspecionada a imagem. A calibração visual, comparação A/B e custo GPU/térmico ainda precisam de medição com o telefone desbloqueado. A câmera externa continua no PC; o APK não pede acesso à câmera Android.
+- **Progresso** — Nenhuma caixa marcada; total **10/87**. `IMG-01` e `IMG-02` seguem abertos.

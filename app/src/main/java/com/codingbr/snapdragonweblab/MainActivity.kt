@@ -121,6 +121,7 @@ class MainActivity : Activity() {
     private lateinit var brightnessSeekBar: SeekBar
     private lateinit var contrastSeekBar: SeekBar
     private lateinit var saturationSeekBar: SeekBar
+    private lateinit var gammaSeekBar: SeekBar
     private var currentImageProfile = ImageProfile.ORIGINAL
     private var currentImageAdjustments = ImageAdjustments.ORIGINAL
     private var updatingImageControls = false
@@ -615,6 +616,13 @@ class MainActivity : Activity() {
             initial = SATURATION_DEFAULT_PROGRESS,
             formatValue = { progress -> String.format(Locale.US, "%.2f×", progress / 100f) },
         ) { onImageControlChanged() }
+        gammaSeekBar = addImageAdjustmentControl(
+            processingCard,
+            title = "Gamma",
+            max = GAMMA_MAX_PROGRESS,
+            initial = GAMMA_DEFAULT_PROGRESS,
+            formatValue = { progress -> String.format(Locale.US, "%.2f", 0.5f + progress / 100f) },
+        ) { onImageControlChanged() }
         return processingCard
     }
 
@@ -666,6 +674,7 @@ class MainActivity : Activity() {
         brightnessSeekBar.progress = brightnessToProgress(profile.adjustments.brightness)
         contrastSeekBar.progress = contrastToProgress(profile.adjustments.contrast)
         saturationSeekBar.progress = saturationToProgress(profile.adjustments.saturation)
+        gammaSeekBar.progress = gammaToProgress(profile.adjustments.gamma)
         updatingImageControls = false
         applyCurrentImageAdjustments()
     }
@@ -676,6 +685,7 @@ class MainActivity : Activity() {
             brightness = (brightnessSeekBar.progress - BRIGHTNESS_DEFAULT_PROGRESS) / 200f,
             contrast = 0.5f + contrastSeekBar.progress / 100f,
             saturation = saturationSeekBar.progress / 100f,
+            gamma = 0.5f + gammaSeekBar.progress / 100f,
             bypass = false,
         )
         applyCurrentImageAdjustments()
@@ -693,11 +703,13 @@ class MainActivity : Activity() {
         val profileName = currentImageProfile.displayName
         imageProfileStatus.text = "$profileName · brilho ${String.format(Locale.US, "%+.2f", currentImageAdjustments.brightness)} · " +
             "contraste ${String.format(Locale.US, "%.2f", currentImageAdjustments.contrast)}× · " +
-            "saturação ${String.format(Locale.US, "%.2f", currentImageAdjustments.saturation)}×"
+            "saturação ${String.format(Locale.US, "%.2f", currentImageAdjustments.saturation)}× · " +
+            "gamma ${String.format(Locale.US, "%.2f", currentImageAdjustments.gamma)}"
         recordDebugSrtEvent(
             "image_profile name=${currentImageProfile.name.lowercase(Locale.US)} " +
                 "brightness=${currentImageAdjustments.brightness} contrast=${currentImageAdjustments.contrast} " +
-                "saturation=${currentImageAdjustments.saturation} bypass=${currentImageAdjustments.bypass}"
+                "saturation=${currentImageAdjustments.saturation} gamma=${currentImageAdjustments.gamma} " +
+                "bypass=${currentImageAdjustments.bypass}"
         )
     }
 
@@ -709,6 +721,9 @@ class MainActivity : Activity() {
 
     private fun saturationToProgress(value: Float) =
         (value * 100f).toInt().coerceIn(0, SATURATION_MAX_PROGRESS)
+
+    private fun gammaToProgress(value: Float) =
+        ((value - 0.5f) * 100f).toInt().coerceIn(0, GAMMA_MAX_PROGRESS)
 
     private fun connect() {
         val candidate = endpointField.text.toString().trim()
@@ -1333,6 +1348,8 @@ class MainActivity : Activity() {
         private const val CONTRAST_DEFAULT_PROGRESS = 50
         private const val SATURATION_MAX_PROGRESS = 200
         private const val SATURATION_DEFAULT_PROGRESS = 100
+        private const val GAMMA_MAX_PROGRESS = 150
+        private const val GAMMA_DEFAULT_PROGRESS = 50
         private val RECONNECT_DELAYS_MS = longArrayOf(1_000L, 2_000L, 4_000L, 8_000L, 15_000L)
         private val DEBUG_LOG_LOCK = Any()
         private const val BACKGROUND = 0xFF08121B.toInt()

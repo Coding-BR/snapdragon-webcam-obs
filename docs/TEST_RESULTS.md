@@ -449,3 +449,10 @@ Detalhes sanitizados: [evidência de baixa latência e orientação](evidence/s6
 - **Limite** — Link rate é negociação do rádio, não throughput efetivo da LAN. Não mede latência, jitter, perda ou capacidade máxima. SSID, BSSID, IP e MAC foram omitidos.
 - **Próxima comparação** — Repetir a mesma medição física de idade de quadro com a S600L conectada somente ao PC e o telefone nesta banda; comparar p50/p95, variação interquadros e estatísticas SRT às evidências de 2,4 GHz. [Estado e procedimento](evidence/nx809j_wifi_link_probe_2026-12-06.md).
 - **Progresso** — Nenhuma caixa marcada; total **10/87**.
+
+## Controle de gamma EGL no Android 0.10.0 — 2026-12-06
+
+- **Implementação** — O Manual agora expõe gamma de 0,50 a 2,00 em passos de 0,01. O valor aparece no estado do perfil e nos eventos de diagnóstico. O shader aplica a curva depois de brilho, contraste e saturação. Gamma 1,00 é neutro; o preset Pouca luz usa 1,15. Original mantém bypass integral.
+- **Build/instalação** — `:app:assembleDebug` passou. `adb install -r -d` retornou `Success` no NX809J/API 36; `dumpsys package` confirmou `versionName=0.10.0`, `versionCode=28`. APK SHA-256: `4B627DFB6B981844A08304F47D087091BD0D92A8E08B7E41632B3CC872A2D9E3`.
+- **Privacidade/topologia** — A webcam externa não foi conectada ao smartphone. O telefone estava bloqueado; não houve abertura do app, captura de vídeo ou sessão de rede. O APK segue sem permissão `CAMERA`.
+- **Limitações** — Não foi possível validar visualmente slider/presets, retorno no OBS, estabilidade durante streaming ou custo GPU/térmico. Nenhuma tarefa do plano foi marcada; total **10/87**.

@@ -12,6 +12,8 @@ O build de desenvolvimento **0.9.8** (`versionCode=26`, SHA-256 `ACB0FFD6CC77BCA
 
 O build **0.9.9** (`versionCode=27`, SHA-256 `67C386717A4DDC127D10FA2A972C836928BBD5D4784D95369EEDA837C4B7E21D`) adiciona perfis EGL Original (bypass de ajustes), Natural, Pouca luz, Estúdio e Manual, com brilho, contraste e saturação aplicados na GPU à prévia e à saída. Compilou e instalou no NX809J; inspeção visual da prévia/OBS e calibração dos perfis ainda estão pendentes. A webcam continua conectada ao PC.
 
+O build atual **0.10.0** (`versionCode=28`, SHA-256 `4B627DFB6B981844A08304F47D087091BD0D92A8E08B7E41632B3CC872A2D9E3`) adiciona controle de gamma de 0,50 a 2,00 ao shader EGL e à interface Manual; o preset Pouca luz usa gamma 1,15. Original continua em bypass e os demais presets usam gamma neutro 1,00. Compilou e instalou no NX809J. A tela permaneceu bloqueada, portanto a inspeção visual, calibração e medição de custo GPU/térmico seguem pendentes. A webcam externa continua conectada somente ao PC.
+
 O status detalhado é **10/87 tarefas concluídas**. Siga a ordem e marque cada critério somente com evidência no [plano oficial](docs/PROJECT_PLAN.md); consulte os [resultados de teste](docs/TEST_RESULTS.md).
 
 ## Arquitetura-alvo
