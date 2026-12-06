@@ -163,7 +163,7 @@ class SrtDataSource(private val diagnosticsFile: File?) : BaseDataSource(true) {
         const val TAG = "SrtDataSource"
         const val TS_PAYLOAD_SIZE = 1316
         const val MAX_DIAGNOSTICS_BYTES = 64 * 1024L
-        const val DEFAULT_SRT_LATENCY_MS = 60
+        const val DEFAULT_SRT_LATENCY_MS = 30
         val DIAGNOSTIC_LOCK = Any()
     }
 }

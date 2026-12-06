@@ -20,11 +20,12 @@ param(
     [ValidateSet(0, 180)]
     [int]$CameraRotationDegrees = 180,
     [ValidateRange(1, 5000)]
-    [int]$LatencyMilliseconds = 60,
+    [int]$LatencyMilliseconds = 30,
     [ValidateRange(0, 3600)]
     [int]$RunDurationSeconds = 0,
     [ValidateRange(0, 5)]
-    [int]$ReconnectAttempts = 5
+    [int]$ReconnectAttempts = 5,
+    [switch]$TraceFrames
 )
 
 Set-StrictMode -Version Latest
@@ -186,14 +187,29 @@ if ($TransportMode -eq 'caller') {
     }
 }
 $latencyMicroseconds = $LatencyMilliseconds * 1000
+if ($TraceFrames -and $Mode -ne 'synthetic') {
+    throw '-TraceFrames is only supported by the synthetic source; it never opens a camera.'
+}
 $device = if ($Mode -eq 'camera') { Resolve-DirectShowVideoDevice } else { $null }
 
 $arguments = @('-hide_banner', '-loglevel', 'info', '-fflags', '+nobuffer', '-flags', 'low_delay')
 if ($Mode -eq 'synthetic') {
+    $arguments += @('-stats_period', '0.1')
     $arguments += @('-re', '-f', 'lavfi', '-i', "testsrc2=size=${Width}x${Height}:rate=${Fps}")
-    $filter = "drawtext=fontfile='C\:/Windows/Fonts/arial.ttf':text='NX809J frame %{n}':fontcolor=white:fontsize=36:box=1:boxcolor=black@0.65:x=32:y=32"
+    $filterParts = @(
+        "drawtext=fontfile='C\:/Windows/Fonts/arial.ttf':text='NX809J frame %{n}':fontcolor=white:fontsize=36:box=1:boxcolor=black@0.65:x=32:y=32",
+        'drawbox=x=32:y=96:w=264:h=32:color=black:t=fill'
+    )
+    for ($bit = 0; $bit -lt 16; $bit++) {
+        $bitX = 34 + (16 * $bit)
+        $divisor = 1 -shl $bit
+        $filterParts += "drawbox=x=${bitX}:y=100:w=10:h=24:color=white:t=fill:enable='gte(mod(floor(n/${divisor}),2),1)'"
+    }
+    if ($TraceFrames) { $filterParts += 'showinfo' }
+    $filter = $filterParts -join ','
     $arguments += @('-vf', $filter)
-    Write-Host "Fonte sintetica ${Width}x${Height}@${Fps}; webcam nao utilizada."
+    Write-Host "Fonte sintetica ${Width}x${Height}@${Fps}; webcam nao utilizada; marcador binario de 16 bits ativo."
+    if ($TraceFrames) { Write-Host 'TraceFrames enabled: source-frame events use the PC monotonic Stopwatch clock.' }
 } else {
     $arguments += @('-f', 'dshow', '-video_size', "${Width}x${Height}", '-framerate', "$Fps", '-i', "video=$($device.DeviceReference)")
     if ($CameraRotationDegrees -eq 180) { $arguments += @('-vf', 'hflip,vflip') }
@@ -240,6 +256,10 @@ try {
         Write-Host "ffmpeg_attempt_start_utc=$([DateTimeOffset]::UtcNow.ToString('O'))"
         & $FfmpegPath @attemptArguments 2>&1 | ForEach-Object {
             $line = $_.ToString()
+            if ($TraceFrames -and $line -match 'Parsed_showinfo_\d+ @ .*?\bn:\s*(\d+)\s+pts:') {
+                $frameId = [int]$Matches[1]
+                $line = "source_frame_qpc=$([System.Diagnostics.Stopwatch]::GetTimestamp()) frame_id=$frameId $line"
+            }
             if ($Mode -eq 'camera' -and $device.Id) {
                 $line = $line.Replace($device.DeviceReference, $device.Id)
             }

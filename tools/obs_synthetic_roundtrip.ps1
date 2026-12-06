@@ -21,7 +21,7 @@ param(
     [ValidateRange(1, 60)]
     [int]$CameraFps = 30,
     [ValidateRange(20, 5000)]
-    [int]$LatencyMilliseconds = 60,
+    [int]$LatencyMilliseconds = 30,
     [string]$SyntheticScreenshotPath,
     [ValidateRange(0, 7)]
     [int]$SyntheticScreenshotIndex = 0,
@@ -245,8 +245,8 @@ if (-not $ObsOnly) {
     }
     Assert-PhoneUnlocked
     $packageInfo = Invoke-Adb @('shell', 'dumpsys', 'package', $packageName)
-    if ($packageInfo -notmatch 'versionName=0\.9\.4' -or $packageInfo -notmatch 'versionCode=22') {
-        throw 'Install Snapdragon Webcam Lab 0.9.4 before this test.'
+    if ($packageInfo -notmatch 'versionName=0\.9\.6' -or $packageInfo -notmatch 'versionCode=24') {
+        throw 'Install Snapdragon Webcam Lab 0.9.6 before this test.'
     }
     [void](Invoke-Adb @('shell', 'run-as', $packageName, 'id'))
 }

@@ -14,7 +14,7 @@ param(
     [ValidateRange(1, 60)]
     [int]$Fps = 30,
     [ValidateRange(1, 5000)]
-    [int]$LatencyMilliseconds = 60,
+    [int]$LatencyMilliseconds = 30,
     [ValidateRange(0, 20)]
     [int]$MaxRestarts = 3,
     [ValidateRange(0, 3600)]

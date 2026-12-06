@@ -27,6 +27,7 @@ import android.util.Size
 import androidx.media3.common.MediaItem
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -36,6 +37,7 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import com.codingbr.snapdragonweblab.diagnostics.RuntimeDiagnosticsSampler
 import com.codingbr.snapdragonweblab.transport.video.EglFrameBridge
+import com.codingbr.snapdragonweblab.transport.video.LowLatencyMediaCodecRenderersFactory
 import com.codingbr.snapdragonweblab.transport.video.FrameTimingSnapshot
 import com.codingbr.snapdragonweblab.transport.video.StreamPackSurfaceSource
 import com.codingbr.snapdragonweblab.transport.video.TimingPercentiles
@@ -88,7 +90,7 @@ private class LowLatencyStreamingLoadControl : DefaultLoadControl() {
     }
 
     private companion object {
-        const val MAX_BUFFERED_DURATION_US = 250_000L
+        const val MAX_BUFFERED_DURATION_US = 120_000L
         const val START_BUFFER_US = 50_000L
         const val REBUFFER_BUFFER_US = 100_000L
     }
@@ -146,11 +148,17 @@ class MainActivity : Activity() {
                     recordDebugSrtEvent(snapshot.diagnosticLine())
                     player?.let { activePlayer ->
                         playerBufferedDurationMs = activePlayer.totalBufferedDuration
+                        adjustLiveCatchUpSpeed(activePlayer)
+                        playerBufferedDurationMs = activePlayer.totalBufferedDuration
                         recordDebugSrtEvent(
                             "player_buffered_duration_ms=$playerBufferedDurationMs " +
                                 "load_control_buffered_ms=${lowLatencyLoadControl.lastObservedBufferUs / 1_000} " +
                                 "load_control_continue=${lowLatencyLoadControl.lastLoadingDecision} " +
-                                "state=${activePlayer.playbackState}"
+                                "state=${activePlayer.playbackState} " +
+                                "live=${activePlayer.isCurrentMediaItemLive} " +
+                                "dynamic=${activePlayer.isCurrentMediaItemDynamic} " +
+                                "live_offset_ms=${activePlayer.currentLiveOffset} " +
+                                "position_ms=${activePlayer.currentPosition} buffered_position_ms=${activePlayer.bufferedPosition}"
                         )
                     }
                     updateInputMetrics()
@@ -222,6 +230,7 @@ class MainActivity : Activity() {
         )
         player = ExoPlayer.Builder(this)
             .setLoadControl(lowLatencyLoadControl)
+            .setRenderersFactory(LowLatencyMediaCodecRenderersFactory(this, ::recordDebugSrtEvent))
             .build().also { exoPlayer ->
             exoPlayer.volume = 0f
             exoPlayer.addListener(object : Player.Listener {
@@ -446,7 +455,7 @@ class MainActivity : Activity() {
         val outputCard = card()
         outputCard.addView(label("RETORNO DE VÍDEO PARA O OBS", 11f, MUTED, bold = true), matchWrap())
         outputEndpointField = EditText(this).apply {
-            hint = "srt://IP_LOCAL:9998?mode=caller&latency=60000&payload_size=1316&transtype=live&messageapi=1"
+            hint = "srt://IP_LOCAL:9998?mode=caller&latency=30000&payload_size=1316&transtype=live&messageapi=1"
             setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setTextColor(Color.WHITE)
@@ -571,6 +580,7 @@ class MainActivity : Activity() {
             return
         }
         val activePlayer = player ?: return
+        activePlayer.setPlaybackParameters(PlaybackParameters(1.0f))
         runtimeDiagnosticsSampler.start()
         status.text = when {
             isRetry -> "Reconectando ao fluxo do PC…"
@@ -660,6 +670,22 @@ class MainActivity : Activity() {
         val fps = if (inputFps > 0.0) String.format(Locale.US, "%.1f", inputFps) else "--"
         val timing = renderTimingSummary ?: "Tempos de processamento EGL: aguardando quadros"
         metrics.text = "Resolução recebida: $resolution\nFPS decodificados na ponte EGL: $fps\nQuadros na ponte EGL: $inputFramesDecoded · prévia: $previewFramesSubmitted · encoder: $outputFramesSubmitted\nPTS repetidos/retrocedidos ignorados no encoder: $nonMonotonicTimestampDrops\nContadores locais por etapa; não representam perdas de rede.\n$timing\n$runtimeDiagnosticsSummary\nLatência ponta a ponta/perdas de rede: não medidas"
+    }
+
+    /** Temporarily accelerates playback to drain stale frames from the progressive SRT queue. */
+    private fun adjustLiveCatchUpSpeed(activePlayer: ExoPlayer) {
+        val bufferedMs = activePlayer.totalBufferedDuration
+        val currentSpeed = activePlayer.playbackParameters.speed
+        val targetSpeed = when {
+            bufferedMs >= 400L -> 1.10f
+            bufferedMs >= 250L -> 1.05f
+            bufferedMs <= 120L -> 1.0f
+            else -> currentSpeed
+        }
+        if (targetSpeed != currentSpeed) {
+            activePlayer.setPlaybackParameters(PlaybackParameters(targetSpeed))
+            recordDebugSrtEvent("live_catchup_speed value=$targetSpeed buffered_ms=$bufferedMs")
+        }
     }
 
     private fun formatFrameTiming(snapshot: FrameTimingSnapshot): String = listOf(
@@ -1082,7 +1108,7 @@ class MainActivity : Activity() {
         const val ACTION_DEBUG_SRT_LOOPBACK = "com.codingbr.snapdragonweblab.DEBUG_SRT_LOOPBACK"
         const val EXTRA_DEBUG_INPUT_ENDPOINT = "debug_input_endpoint"
         const val EXTRA_DEBUG_OUTPUT_ENDPOINT = "debug_output_endpoint"
-        private const val DEFAULT_SRT_LATENCY_MS = 60
+        private const val DEFAULT_SRT_LATENCY_MS = 30
         private const val TAG = "SnapdragonWebcam"
         private const val MAX_DIAGNOSTICS_BYTES = 64 * 1024L
         private val RECONNECT_DELAYS_MS = longArrayOf(1_000L, 2_000L, 4_000L, 8_000L, 15_000L)
