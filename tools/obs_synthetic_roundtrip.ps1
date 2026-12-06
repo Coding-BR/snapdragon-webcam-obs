@@ -9,6 +9,17 @@ param(
     [int]$OutputPort = 39713,
     [ValidateRange(12, 120)]
     [int]$DurationSeconds = 18,
+    [ValidateRange(0, 119)]
+    [int]$InterruptAfterSeconds = 0,
+    [ValidateRange(1, 30)]
+    [int]$InterruptDurationSeconds = 5,
+    [string]$CameraDeviceId,
+    [ValidateRange(160, 3840)]
+    [int]$CameraWidth = 1280,
+    [ValidateRange(120, 2160)]
+    [int]$CameraHeight = 720,
+    [ValidateRange(1, 60)]
+    [int]$CameraFps = 30,
     [switch]$ObsOnly,
     [string]$ObsPath = 'C:\Program Files\obs-studio\bin\64bit\obs64.exe'
 )
@@ -28,11 +39,18 @@ $globalConfigPath = Join-Path $obsConfigRoot 'global.ini'
 $sceneCollectionPath = $null
 $sceneCollectionFile = $null
 $agentScript = Join-Path $PSScriptRoot 'pc_agent.ps1'
+$cameraTest = -not [string]::IsNullOrWhiteSpace($CameraDeviceId)
+$sourceWidth = if ($cameraTest) { $CameraWidth } else { 1280 }
+$sourceHeight = if ($cameraTest) { $CameraHeight } else { 720 }
+$sourceFps = if ($cameraTest) { $CameraFps } else { 30 }
+$sourceResolution = "${sourceWidth}x${sourceHeight}"
 $testDirectory = Join-Path $env:TEMP ("snapdragon-obs-roundtrip-" + [guid]::NewGuid().ToString('N'))
 $obsStdout = Join-Path $testDirectory 'obs.stdout.log'
 $obsStderr = Join-Path $testDirectory 'obs.stderr.log'
 $agentStdout = Join-Path $testDirectory 'agent.stdout.log'
 $agentStderr = Join-Path $testDirectory 'agent.stderr.log'
+$restartedAgentStdout = Join-Path $testDirectory 'agent-restarted.stdout.log'
+$restartedAgentStderr = Join-Path $testDirectory 'agent-restarted.stderr.log'
 
 function Test-PrivateIPv4([string]$Address) {
     $parsed = $null
@@ -63,7 +81,7 @@ function Invoke-Adb([string[]]$Arguments) {
 function Assert-PhoneUnlocked {
     $windowState = Invoke-Adb @('shell', 'dumpsys', 'window')
     if ($windowState -match 'mDreamingLockscreen=true|mShowingLockscreen=true') {
-        throw 'NX809J is locked. Unlock it manually before starting this synthetic OBS test.'
+        throw 'NX809J is locked. Unlock it manually before starting this OBS test.'
     }
     if ($windowState -notmatch 'mDreamingLockscreen=false|mShowingLockscreen=false') {
         throw 'Could not verify that NX809J is unlocked; refusing to start the Activity.'
@@ -92,7 +110,7 @@ function Send-ObsMessage([hashtable]$Message) {
     ).GetAwaiter().GetResult()
 }
 
-function Receive-ObsMessage([int]$TimeoutSeconds = 15) {
+function Receive-ObsMessage([int]$TimeoutSeconds = 30, [string]$Context = 'message') {
     $stream = [System.IO.MemoryStream]::new()
     $buffer = New-Object byte[] 65536
     $cancellation = [System.Threading.CancellationTokenSource]::new($TimeoutSeconds * 1000)
@@ -106,6 +124,11 @@ function Receive-ObsMessage([int]$TimeoutSeconds = 15) {
             $stream.Write($buffer, 0, $result.Count)
         } while (-not $result.EndOfMessage)
         return [System.Text.Encoding]::UTF8.GetString($stream.ToArray()) | ConvertFrom-Json
+    } catch {
+        if ($_.Exception.InnerException -is [System.OperationCanceledException]) {
+            throw "Timed out waiting for OBS WebSocket $Context after $TimeoutSeconds seconds."
+        }
+        throw
     } finally {
         $cancellation.Dispose()
         $stream.Dispose()
@@ -124,24 +147,27 @@ function Connect-ObsWebSocket([int]$Port, [string]$Password) {
     $script:obsSocket = [System.Net.WebSockets.ClientWebSocket]::new()
     $script:obsSocket.Options.AddSubProtocol('obswebsocket.json')
     [void]$script:obsSocket.ConnectAsync([uri]"ws://127.0.0.1:$Port", [System.Threading.CancellationToken]::None).GetAwaiter().GetResult()
+    Write-Host 'OBS WebSocket connected; waiting for Hello.'
 
-    $hello = Receive-ObsMessage
+    $hello = Receive-ObsMessage -Context 'Hello'
     if ($hello.op -ne 0) { throw 'OBS WebSocket did not send a Hello message.' }
+    Write-Host 'OBS Hello received; sending authenticated Identify.'
     $identify = @{ rpcVersion = [int]$hello.d.rpcVersion; eventSubscriptions = 0 }
     if ($hello.d.authentication) {
         $saltedSecret = Get-Sha256Base64 ($Password + [string]$hello.d.authentication.salt)
         $identify.authentication = Get-Sha256Base64 ($saltedSecret + [string]$hello.d.authentication.challenge)
     }
     Send-ObsMessage @{ op = 1; d = $identify }
-    $identified = Receive-ObsMessage
+    $identified = Receive-ObsMessage -Context 'Identify response'
     if ($identified.op -ne 2) { throw 'OBS WebSocket authentication or protocol negotiation failed.' }
+    Write-Host 'OBS WebSocket Identify accepted.'
 }
 
 function Invoke-ObsRequest([string]$RequestType, [hashtable]$RequestData = @{}) {
     $requestId = [guid]::NewGuid().ToString('N')
     Send-ObsMessage @{ op = 6; d = @{ requestType = $RequestType; requestId = $requestId; requestData = $RequestData } }
     while ($true) {
-        $message = Receive-ObsMessage
+        $message = Receive-ObsMessage -Context "response to $RequestType"
         if ($message.op -ne 7 -or $message.d.requestId -ne $requestId) { continue }
         if (-not $message.d.requestStatus.result) {
             $code = $message.d.requestStatus.code
@@ -182,6 +208,11 @@ function Get-IniValue([string]$Path, [string]$Section, [string]$Key) {
 
 if (-not (Test-PrivateIPv4 $PcAddress)) { throw 'PcAddress must be the PC RFC1918 IPv4 address reachable by the phone.' }
 if ($InputPort -eq $OutputPort) { throw 'InputPort and OutputPort must be different.' }
+if ($InterruptAfterSeconds -gt 0 -and $ObsOnly) { throw 'Interruption testing requires the full Android round-trip; remove -ObsOnly.' }
+if ($cameraTest -and $ObsOnly) { throw 'Camera testing requires the full Android round-trip; remove -ObsOnly.' }
+if ($InterruptAfterSeconds -gt 0 -and ($InterruptAfterSeconds + $InterruptDurationSeconds + 5 -ge $DurationSeconds)) {
+    throw 'DurationSeconds must leave at least 5 seconds after the synthetic source interruption.'
+}
 if (-not (Test-Path -LiteralPath $ObsPath -PathType Leaf)) { throw "OBS Studio executable was not found: $ObsPath" }
 if (-not (Test-Path -LiteralPath $websocketConfigPath -PathType Leaf)) { throw 'OBS WebSocket configuration was not found.' }
 $sceneCollectionFile = Get-IniValue $userConfigPath 'Basic' 'SceneCollectionFile'
@@ -239,8 +270,40 @@ $sampleDimensions = [System.Collections.Generic.List[string]]::new()
 $mediaState = 'unavailable'
 $activeFps = $null
 $phoneDiagnosticsPath = Join-Path $testDirectory 'phone.srt_diagnostics.log'
+$previousPhoneDiagnosticsPath = Join-Path $testDirectory 'phone.previous_srt_diagnostics.log'
+$phoneDiagnosticsDevicePath = "/data/user/0/$packageName/files/srt_diagnostics.log"
 
 try {
+    $temporarySceneCollection = [System.IO.File]::ReadAllText($sceneCollectionPath) | ConvertFrom-Json
+    $disabledAudioInputs = @()
+    foreach ($audioDeviceName in @('DesktopAudioDevice1', 'DesktopAudioDevice2', 'AuxAudioDevice1', 'AuxAudioDevice2', 'AuxAudioDevice3', 'AuxAudioDevice4')) {
+        $audioDeviceProperty = $temporarySceneCollection.PSObject.Properties[$audioDeviceName]
+        if ($audioDeviceProperty -and $audioDeviceProperty.Value) {
+            $audioDeviceProperty.Value.enabled = $false
+            if ($audioDeviceProperty.Value.settings) {
+                $deviceIdProperty = $audioDeviceProperty.Value.settings.PSObject.Properties['device_id']
+                if ($deviceIdProperty) { $deviceIdProperty.Value = 'disabled' }
+                else { $audioDeviceProperty.Value.settings | Add-Member -NotePropertyName device_id -NotePropertyValue 'disabled' }
+            }
+            $disabledAudioInputs += $audioDeviceName
+        }
+    }
+    foreach ($source in $temporarySceneCollection.sources) {
+        if ($source.id -in @('wasapi_input_capture', 'wasapi_output_capture')) {
+            if (-not $source.settings) { $source.settings = [pscustomobject]@{} }
+            $deviceIdProperty = $source.settings.PSObject.Properties['device_id']
+            if ($deviceIdProperty) { $deviceIdProperty.Value = 'disabled' }
+            else { $source.settings | Add-Member -NotePropertyName device_id -NotePropertyValue 'disabled' }
+            $source.enabled = $false
+            $disabledAudioInputs += $source.name
+        }
+    }
+    [System.IO.File]::WriteAllText(
+        $sceneCollectionPath,
+        ($temporarySceneCollection | ConvertTo-Json -Depth 100),
+        [System.Text.UTF8Encoding]::new($false)
+    )
+    Write-Host "Temporary OBS scene collection disabled global audio inputs: $($disabledAudioInputs -join ', ')"
     $obsConfig.server_enabled = $true
     $obsConfig.server_port = $obsPort
     $obsConfig.auth_required = $true
@@ -269,7 +332,19 @@ try {
     if (-not $serverReady) { throw "OBS WebSocket did not start on localhost port $obsPort. Inspect $obsStderr" }
     Connect-ObsWebSocket -Port $obsPort -Password $obsPassword
 
-    $version = Invoke-ObsRequest 'GetVersion'
+    $version = $null
+    for ($attempt = 0; $attempt -lt 20; $attempt++) {
+        try {
+            $version = Invoke-ObsRequest 'GetVersion'
+            break
+        } catch {
+            if ($_.Exception.Message -notmatch 'failed \(207\): OBS is not ready to perform the request' -or $attempt -eq 19) {
+                throw
+            }
+            Start-Sleep -Seconds 1
+        }
+    }
+    if (-not $version) { throw 'OBS did not become ready for WebSocket requests within 20 seconds.' }
     $available = @()
     if ($version.PSObject.Properties.Match('availableRequests').Count -gt 0) {
         $available = @($version.availableRequests)
@@ -285,8 +360,9 @@ try {
     }
 
     $suffix = [guid]::NewGuid().ToString('N').Substring(0, 8)
-    $testSceneName = "Codex synthetic $suffix"
-    $testInputName = "Codex SRT source $suffix"
+    $sourceLabel = if ($cameraTest) { 'camera' } else { 'synthetic' }
+    $testSceneName = "Codex $sourceLabel $suffix"
+    $testInputName = "Codex SRT $sourceLabel $suffix"
     [void](Invoke-ObsRequest 'CreateScene' @{ sceneName = $testSceneName })
     $sceneCreated = $true
 
@@ -318,11 +394,20 @@ try {
             '-RunDurationSeconds', "$DurationSeconds"
         )
     } else {
-        $agentArguments = @(
-            '-NoProfile', '-File', $agentScript,
-            '-Mode', 'synthetic', '-TransportMode', 'listener',
-            '-BindAddress', $PcAddress, '-Port', "$InputPort"
-        )
+        if ($cameraTest) {
+            $agentArguments = @(
+                '-NoProfile', '-File', $agentScript,
+                '-Mode', 'camera', '-DeviceId', $CameraDeviceId,
+                '-Width', "$CameraWidth", '-Height', "$CameraHeight", '-Fps', "$CameraFps",
+                '-TransportMode', 'listener', '-BindAddress', $PcAddress, '-Port', "$InputPort"
+            )
+        } else {
+            $agentArguments = @(
+                '-NoProfile', '-File', $agentScript,
+                '-Mode', 'synthetic', '-TransportMode', 'listener',
+                '-BindAddress', $PcAddress, '-Port', "$InputPort"
+            )
+        }
     }
     $agent = Start-Process -FilePath 'powershell.exe' -ArgumentList $agentArguments -WindowStyle Hidden `
         -RedirectStandardOutput $agentStdout -RedirectStandardError $agentStderr -PassThru
@@ -332,6 +417,14 @@ try {
 
     if (-not $ObsOnly) {
         Assert-PhoneUnlocked
+        $previousPhoneDiagnostics = ''
+        try {
+            $previousPhoneDiagnostics = Invoke-Adb @('shell', 'run-as', $packageName, 'cat', $phoneDiagnosticsDevicePath)
+        } catch {
+            if ($_.Exception.Message -notmatch 'No such file or directory') { throw }
+        }
+        [System.IO.File]::WriteAllText($previousPhoneDiagnosticsPath, $previousPhoneDiagnostics, [System.Text.UTF8Encoding]::new($false))
+        [void](Invoke-Adb @('shell', 'run-as', $packageName, 'rm', '-f', $phoneDiagnosticsDevicePath))
         $inputUrl = "srt://${PcAddress}:${InputPort}?mode=caller"
         $outputUrl = "srt://${PcAddress}:${OutputPort}?mode=caller"
         $remoteCommand = "am start -n $activityName -a $debugAction --es $inputExtra '$inputUrl' --es $outputExtra '$outputUrl'"
@@ -353,13 +446,37 @@ try {
 
     $sampleCount = [Math]::Max(4, [Math]::Min(8, [int][Math]::Floor($DurationSeconds / 3)))
     $sampleIntervalSeconds = [Math]::Max(1, [int][Math]::Floor($DurationSeconds / $sampleCount))
+    $sampleClock = [System.Diagnostics.Stopwatch]::StartNew()
+    $interruptionTriggered = $false
+    $interruptionResumed = $false
+    $resumeSampleStartIndex = 0
+    $interruptionStartedAtSeconds = $null
+    $sourceRestartedAtSeconds = $null
     for ($sample = 0; $sample -lt $sampleCount; $sample++) {
+        if ($InterruptAfterSeconds -gt 0 -and -not $interruptionTriggered -and
+            $sampleClock.Elapsed.TotalSeconds -ge $InterruptAfterSeconds) {
+            $interruptionTriggered = $true
+            $interruptionStartedAtSeconds = [Math]::Round($sampleClock.Elapsed.TotalSeconds, 1)
+            Write-Host "Stopping the PC $sourceLabel source for $InterruptDurationSeconds seconds to trigger Android/OBS recovery."
+            Stop-ProcessTree -RootProcessId $agent.Id
+            if (-not $agent.WaitForExit(5000)) { throw 'The first PC synthetic agent did not stop cleanly.' }
+            Start-Sleep -Seconds $InterruptDurationSeconds
+            $agent = Start-Process -FilePath 'powershell.exe' -ArgumentList $agentArguments -WindowStyle Hidden `
+                -RedirectStandardOutput $restartedAgentStdout -RedirectStandardError $restartedAgentStderr -PassThru
+            Start-Sleep -Seconds 2
+            $agent.Refresh()
+            if ($agent.HasExited) { throw "Restarted PC synthetic source exited early. Inspect $restartedAgentStderr" }
+            $interruptionResumed = $true
+            $sourceRestartedAtSeconds = [Math]::Round($sampleClock.Elapsed.TotalSeconds, 1)
+            $resumeSampleStartIndex = $sampleHashes.Count
+            Write-Host "PC $sourceLabel source restarted; collecting post-recovery OBS frames."
+        }
         Start-Sleep -Seconds $sampleIntervalSeconds
         $screenshot = Invoke-ObsRequest 'GetSourceScreenshot' @{
             sourceName = $testInputName
             imageFormat = 'png'
-            imageWidth = 1280
-            imageHeight = 720
+            imageWidth = $sourceWidth
+            imageHeight = $sourceHeight
         }
         $imageData = [string]$screenshot.imageData
         $base64 = if ($imageData.Contains(',')) { $imageData.Substring($imageData.IndexOf(',') + 1) } else { $imageData }
@@ -374,16 +491,18 @@ try {
         try { $activeFps = (Invoke-ObsRequest 'GetStats').activeFps } catch { }
     }
     if (-not $ObsOnly) {
-        $phoneDiagnostics = Invoke-Adb @('shell', 'run-as', $packageName, 'cat', 'files/srt_diagnostics.log')
+        $phoneDiagnostics = Invoke-Adb @('shell', 'run-as', $packageName, 'cat', $phoneDiagnosticsDevicePath)
         [System.IO.File]::WriteAllText($phoneDiagnosticsPath, $phoneDiagnostics, [System.Text.UTF8Encoding]::new($false))
-        $phoneInputSeen = $phoneDiagnostics -match 'input_video_size=1280x720'
+        $phoneInputSeen = $phoneDiagnostics -match "input_video_size=$([regex]::Escape($sourceResolution))"
         $phoneEncoderSeen = $phoneDiagnostics -match 'encoder_surface_frame_submitted count=[1-9]\d*'
         $phonePreviewSeen = $phoneDiagnostics -match 'preview_surface_frame_submitted count=[1-9]\d*'
         $phoneOutputOpenSeen = $phoneDiagnostics -match 'output_open value=true'
         $phoneOutputStreamingSeen = $phoneDiagnostics -match 'output_streaming value=true'
     }
     $uniqueHashes = @($sampleHashes | Select-Object -Unique).Count
-    $all1280x720 = @($sampleDimensions | Where-Object { $_ -eq '1280x720' }).Count -eq $sampleDimensions.Count
+    $allTargetDimensions = @($sampleDimensions | Where-Object { $_ -eq $sourceResolution }).Count -eq $sampleDimensions.Count
+    $recoveryHashes = @($sampleHashes | Select-Object -Skip $resumeSampleStartIndex)
+    $uniqueRecoveryHashes = @($recoveryHashes | Select-Object -Unique).Count
 
     Write-Host "OBS Studio $($version.obsVersion); obs-websocket $($version.obsWebSocketVersion)"
     Write-Host "Temporary test scene: $testSceneName"
@@ -392,58 +511,112 @@ try {
     Write-Host "OBS source screenshot dimensions: $($sampleDimensions -join ', ')"
     Write-Host "OBS active FPS: $activeFps"
     if (-not $ObsOnly) {
-        Write-Host "Android input 1280x720: $phoneInputSeen"
+        Write-Host "Android input ${sourceResolution}: $phoneInputSeen"
         Write-Host "Android encoder submissions observed: $phoneEncoderSeen"
         Write-Host "Android preview submissions observed: $phonePreviewSeen"
         Write-Host "Android output opened/streaming: $phoneOutputOpenSeen/$phoneOutputStreamingSeen"
+        if ($InterruptAfterSeconds -gt 0) {
+            $inputReadyCount = [regex]::Matches($phoneDiagnostics, "input_video_size=$([regex]::Escape($sourceResolution))").Count
+            $firstStoppedIndex = $phoneDiagnostics.IndexOf('player_is_playing value=false', [StringComparison]::Ordinal)
+            $resumedAfterStop = $false
+            $transportFailureAfterStop = $false
+            if ($firstStoppedIndex -ge 0) {
+                $diagnosticsAfterStop = $phoneDiagnostics.Substring($firstStoppedIndex)
+                $resumedAfterStop = $diagnosticsAfterStop.IndexOf('player_is_playing value=true', [StringComparison]::Ordinal) -ge 0
+                $transportFailureAfterStop = $diagnosticsAfterStop -match '(read_failed|open_failed|input_reconnect_scheduled)'
+            }
+            $phoneRecoverySeen = $interruptionTriggered -and $interruptionResumed -and
+                $transportFailureAfterStop -and $resumedAfterStop -and
+                $recoveryHashes.Count -ge 2 -and $uniqueRecoveryHashes -ge 2
+            Write-Host "Injected PC source interruption: $interruptionTriggered; source restarted: $interruptionResumed"
+            Write-Host "PC interruption/restart at test seconds: $interruptionStartedAtSeconds/$sourceRestartedAtSeconds"
+            Write-Host "Android input size events: $inputReadyCount"
+            Write-Host "Android transport failure observed after playback stopped: $transportFailureAfterStop"
+            Write-Host "Android playback resumed after stop: $resumedAfterStop"
+            Write-Host "OBS post-restart samples/unique frames: $($recoveryHashes.Count)/$uniqueRecoveryHashes"
+        }
         Write-Host "Temporary phone diagnostics: $phoneDiagnosticsPath"
     }
-    Write-Host 'No OBS recording or audio capture was started; only synthetic source frames were sampled.'
+    $agentLog = if (Test-Path -LiteralPath $agentStdout) { Get-Content -LiteralPath $agentStdout -Raw } else { '' }
+    $cameraCaptureSeen = $cameraTest -and $agentLog -match "Video:.*$([regex]::Escape($sourceResolution)).*$CameraFps fps"
+    if ($cameraTest) {
+        Write-Host "Physical camera source negotiated $sourceResolution at $CameraFps FPS: $cameraCaptureSeen"
+        Write-Host 'Webcam frames were sampled from the OBS source in memory for dimensions and hashes only; no image or recording was saved.'
+    } else {
+        Write-Host 'No OBS recording or audio capture was started; only synthetic source frames were sampled.'
+    }
 
-    if ($sampleHashes.Count -lt 4 -or $uniqueHashes -lt 3 -or -not $all1280x720 -or
+    if ($sampleHashes.Count -lt 4 -or $uniqueHashes -lt 3 -or -not $allTargetDimensions -or
         (-not $ObsOnly -and (-not $phoneInputSeen -or -not $phoneEncoderSeen -or -not $phonePreviewSeen -or
-        -not $phoneOutputOpenSeen -or -not $phoneOutputStreamingSeen))) {
-        throw 'The OBS synthetic round-trip did not satisfy the source-frame and Android pipeline checks.'
+        -not $phoneOutputOpenSeen -or -not $phoneOutputStreamingSeen)) -or
+        ($cameraTest -and -not $cameraCaptureSeen) -or
+        ($InterruptAfterSeconds -gt 0 -and -not $phoneRecoverySeen)) {
+        throw 'The OBS round-trip did not satisfy the source-frame and Android pipeline checks.'
     }
     $success = $true
 } finally {
     if ($activityStarted) {
         try { [void](Invoke-Adb @('shell', 'am', 'force-stop', $packageName)) } catch { }
     }
-    if ($agent -and -not $agent.HasExited) { Stop-ProcessTree -RootProcessId $agent.Id }
+    try {
+        if ($agent -and -not $agent.HasExited) {
+            try { Stop-ProcessTree -RootProcessId $agent.Id } catch { }
+        }
 
-    if ($script:obsSocket -and $script:obsSocket.State -eq [System.Net.WebSockets.WebSocketState]::Open) {
-        if ($originalProgramScene) {
-            try { [void](Invoke-ObsRequest 'SetCurrentProgramScene' @{ sceneName = $originalProgramScene }) } catch { }
+        if ($script:obsSocket -and $script:obsSocket.State -eq [System.Net.WebSockets.WebSocketState]::Open) {
+            if ($originalProgramScene) {
+                try { [void](Invoke-ObsRequest 'SetCurrentProgramScene' @{ sceneName = $originalProgramScene }) } catch { }
+            }
+            if ($inputCreated) {
+                try { [void](Invoke-ObsRequest 'RemoveInput' @{ inputName = $testInputName }) } catch { }
+            }
+            if ($sceneCreated) {
+                try { [void](Invoke-ObsRequest 'RemoveScene' @{ sceneName = $testSceneName }) } catch { }
+            }
+            try { [void]$script:obsSocket.CloseAsync([System.Net.WebSockets.WebSocketCloseStatus]::NormalClosure, 'Synthetic test cleanup', [System.Threading.CancellationToken]::None).GetAwaiter().GetResult() } catch { }
         }
-        if ($inputCreated) {
-            try { [void](Invoke-ObsRequest 'RemoveInput' @{ inputName = $testInputName }) } catch { }
-        }
-        if ($sceneCreated) {
-            try { [void](Invoke-ObsRequest 'RemoveScene' @{ sceneName = $testSceneName }) } catch { }
-        }
-        try { [void]$script:obsSocket.CloseAsync([System.Net.WebSockets.WebSocketCloseStatus]::NormalClosure, 'Synthetic test cleanup', [System.Threading.CancellationToken]::None).GetAwaiter().GetResult() } catch { }
-    }
-    if ($script:obsSocket) { $script:obsSocket.Dispose() }
-    if ($obsProcess) {
-        $obsProcess.Refresh()
-        if (-not $obsProcess.HasExited) {
-            [void]$obsProcess.CloseMainWindow()
-            if (-not $obsProcess.WaitForExit(10000)) {
+        if ($script:obsSocket) { $script:obsSocket.Dispose() }
+        if ($obsProcess) {
+            $obsProcess.Refresh()
+            if (-not $obsProcess.HasExited) {
                 [void]$obsProcess.CloseMainWindow()
-                if (-not $obsProcess.WaitForExit(5000)) {
-                    & taskkill.exe /PID $obsProcess.Id /T /F 2>$null | Out-Null
+                if (-not $obsProcess.WaitForExit(10000)) {
+                    [void]$obsProcess.CloseMainWindow()
+                    if (-not $obsProcess.WaitForExit(5000)) {
+                        & taskkill.exe /PID $obsProcess.Id /T /F 2>$null | Out-Null
+                        [void]$obsProcess.WaitForExit(5000)
+                    }
                 }
+                $obsProcess.Refresh()
+                if (-not $obsProcess.HasExited) {
+                    Stop-Process -Id $obsProcess.Id -Force -ErrorAction SilentlyContinue
+                    [void]$obsProcess.WaitForExit(5000)
+                    $obsProcess.Refresh()
+                }
+                if (-not $obsProcess.HasExited) { throw 'OBS did not exit; refusing to report cleanup as complete.' }
             }
         }
+    } finally {
+        if ($originalWebsocketConfig) { [System.IO.File]::WriteAllBytes($websocketConfigPath, $originalWebsocketConfig) }
+        if ($originalSceneCollection) { [System.IO.File]::WriteAllBytes($sceneCollectionPath, $originalSceneCollection) }
     }
-    if ($originalWebsocketConfig) { [System.IO.File]::WriteAllBytes($websocketConfigPath, $originalWebsocketConfig) }
-    if ($originalSceneCollection) { [System.IO.File]::WriteAllBytes($sceneCollectionPath, $originalSceneCollection) }
 }
+
+if ($originalWebsocketConfig -and [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($websocketConfigPath)) -cne [Convert]::ToBase64String($originalWebsocketConfig)) {
+    throw 'OBS WebSocket configuration was not restored byte-for-byte.'
+}
+if ($originalSceneCollection -and [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($sceneCollectionPath)) -cne [Convert]::ToBase64String($originalSceneCollection)) {
+    throw 'OBS scene collection was not restored byte-for-byte.'
+}
+if (Get-Process obs64 -ErrorAction SilentlyContinue) { throw 'OBS is still running after round-trip cleanup.' }
 
 if ($success) {
     if ($ObsOnly) {
         Write-Host 'OBS synthetic receiver verification passed; Android round-trip was not run.'
+    } elseif ($InterruptAfterSeconds -gt 0) {
+        Write-Host "PC-to-phone-to-OBS $sourceLabel interruption and recovery verification passed."
+    } elseif ($cameraTest) {
+        Write-Host 'Physical webcam PC-to-phone-to-OBS round-trip completed successfully.'
     } else {
         Write-Host 'Synthetic PC-to-phone-to-OBS round-trip completed successfully.'
     }
