@@ -556,4 +556,12 @@ Detalhes sanitizados: [evidência de baixa latência e orientação](evidence/s6
 - **Validação 0.10.5** — Depois da instalação, o app ficou sob `NotificationShade`; o estado lido foi `mDreamingLockscreen=true`, `Dozing`, sem o socket/lock ativo. Não contornei o bloqueio. Portanto, o build/instalação passaram, mas a correção multicast não foi validada em runtime. O teste não iniciou conexão SRT nem usou a webcam.
 - **Probe sem mídia** — `tools/pc_discovery_probe.ps1 -PcAddress <IPv4 privado> -DurationSeconds 8` envia o mesmo esquema por multicast sem FFmpeg ou listener SRT. Ele foi adicionado para repetir a validação sem depender do timeout de um caller; ainda não foi executado contra o NX809J porque a tela estava bloqueada.
 - **Progresso** — A descoberta automática permanece sem comprovação ponta a ponta e o fluxo manual continua disponível. Nenhuma caixa do plano foi marcada; total **10/87**.
+
+## Enumeração do endpoint de áudio S600L no Windows — 2026-12-06
+
+- **Dispositivo** — FFmpeg 9.1/DirectShow listou `Microfone (EMEET SmartCam S600L)` como entrada de áudio, separado de `EMEET Virtual Audio (EMEET Virtual Camera)` e do microfone-array AMD.
+- **Formatos anunciados** — PCM: 16 bits, mono/estéreo em 8, 11,025, 22,05, 32, 44,1, 48 e 96 kHz; 8 bits, mono/estéreo em 8, 11,025, 22,05 e 44,1 kHz.
+- **Procedimento/privacidade** — `ffmpeg -list_devices true -f dshow -i dummy` enumerou dispositivos; `ffmpeg -list_options true -f dshow -i 'audio=Microfone (EMEET SmartCam S600L)'` enumerou media types. A consulta terminou com a mensagem esperada de que não abriu uma sessão de input; não houve captura, amostragem, reprodução nem arquivo de áudio.
+- **Limites/progresso** — Isso confirma um endpoint DirectShow com nome da S600L e formatos anunciados, mas não mede a taxa efetiva negociada, timestamps, operação prolongada ou sincronismo com o vídeo. A rota permanece indecisa; `WIN-07` e `SPIKE-06` continuam abertas. Nenhuma tarefa foi marcada; total **10/87**.
+- **Evidência detalhada** — [método, formatos e próximos passos](evidence/s600l_audio_endpoint_enumeration_2026-12-06.md).
 - **Referências** — A API Android permite ingressar no grupo especificando uma `NetworkInterface` e documenta a consulta de `LinkProperties`: [MulticastSocket](https://developer.android.com/reference/java/net/MulticastSocket#joinGroup%28java.net.SocketAddress%2Cjava.net.NetworkInterface%29), [ConnectivityManager](https://developer.android.com/reference/android/net/ConnectivityManager#getLinkProperties%28android.net.Network%29).
