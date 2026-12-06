@@ -17,6 +17,8 @@ param(
     [int]$Height = 720,
     [ValidateRange(1, 60)]
     [int]$Fps = 30,
+    [ValidateSet('auto', 'libx264', 'h264_amf', 'h264_mf')]
+    [string]$VideoEncoder = 'auto',
     [ValidateSet(0, 180)]
     [int]$CameraRotationDegrees = 0,
     [ValidateRange(20, 5000)]
@@ -211,7 +213,7 @@ try {
         [void](Invoke-Adb @('shell', 'settings', 'put', 'global', 'stay_on_while_plugged_in', "$testStayOn"))
     }
     Write-Host "Physical webcam latency measurement; webcam stays connected to PC; video/audio are discarded; diagnostic marker is overlaid only in memory; logs: $testDirectory"
-    Write-Host "Camera ID: $DeviceId; requested mode ${Width}x${Height}@${Fps}; PC-side rotation ${CameraRotationDegrees} degrees; SRT ${LatencyMilliseconds} ms per leg."
+    Write-Host "Camera ID: $DeviceId; requested mode ${Width}x${Height}@${Fps}; encoder $VideoEncoder; PC-side rotation ${CameraRotationDegrees} degrees; SRT ${LatencyMilliseconds} ms per leg."
 
     $receiverInfo = [System.Diagnostics.ProcessStartInfo]::new()
     $receiverInfo.FileName = $FfmpegPath
@@ -238,7 +240,7 @@ try {
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $agentScript,
         '-Mode', 'camera', '-TransportMode', 'listener', '-BindAddress', $PcAddress,
         '-Port', "$InputPort", '-DeviceId', $DeviceId, '-Width', "$Width", '-Height', "$Height",
-        '-Fps', "$Fps", '-CameraRotationDegrees', "$CameraRotationDegrees",
+        '-Fps', "$Fps", '-VideoEncoder', "$VideoEncoder", '-CameraRotationDegrees', "$CameraRotationDegrees",
         '-LatencyMilliseconds', "$LatencyMilliseconds", '-RunDurationSeconds', "$($DurationSeconds + 60)",
         '-ReconnectAttempts', '0', '-TraceFrames'
     )

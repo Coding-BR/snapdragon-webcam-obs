@@ -20,6 +20,8 @@ param(
     [int]$CameraHeight = 720,
     [ValidateRange(1, 60)]
     [int]$CameraFps = 30,
+    [ValidateSet('auto', 'libx264', 'h264_amf', 'h264_mf')]
+    [string]$VideoEncoder = 'auto',
     [ValidateSet(0, 180)]
     [int]$CameraRotationDegrees = 0,
     [ValidateRange(20, 5000)]
@@ -422,6 +424,7 @@ try {
             '-NoProfile', '-File', $agentScript,
             '-Mode', 'synthetic', '-TransportMode', 'caller',
             '-PhoneAddress', $PcAddress, '-Port', "$OutputPort",
+            '-VideoEncoder', $VideoEncoder,
             '-LatencyMilliseconds', "$LatencyMilliseconds",
             '-RunDurationSeconds', "$DurationSeconds"
         )
@@ -431,6 +434,7 @@ try {
                 '-NoProfile', '-File', $agentScript,
                 '-Mode', 'camera', '-DeviceId', $CameraDeviceId,
                 '-Width', "$CameraWidth", '-Height', "$CameraHeight", '-Fps', "$CameraFps",
+                '-VideoEncoder', $VideoEncoder,
                 '-CameraRotationDegrees', "$CameraRotationDegrees",
                 '-TransportMode', 'listener', '-BindAddress', $PcAddress, '-Port', "$InputPort",
                 '-LatencyMilliseconds', "$LatencyMilliseconds"
@@ -440,6 +444,7 @@ try {
                 '-NoProfile', '-File', $agentScript,
                 '-Mode', 'synthetic', '-TransportMode', 'listener',
                 '-BindAddress', $PcAddress, '-Port', "$InputPort",
+                '-VideoEncoder', $VideoEncoder,
                 '-LatencyMilliseconds', "$LatencyMilliseconds"
             )
         }

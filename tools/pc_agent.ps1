@@ -17,6 +17,8 @@ param(
     [int]$Height = 720,
     [ValidateRange(1, 60)]
     [int]$Fps = 30,
+    [ValidateSet('auto', 'libx264', 'h264_amf', 'h264_mf')]
+    [string]$VideoEncoder = 'auto',
     [ValidateSet(0, 180)]
     [int]$CameraRotationDegrees = 0,
     [ValidateRange(1, 5000)]
@@ -141,24 +143,46 @@ if ($Mode -eq 'formats') {
     exit 0
 }
 
+$requestedVideoEncoder = $VideoEncoder
 $encoderListing = (Invoke-FfmpegListing @('-hide_banner', '-encoders') | Out-String)
 $protocolListing = (Invoke-FfmpegListing @('-hide_banner', '-protocols') | Out-String)
 if ($protocolListing -notmatch '(?m)^\s*srt\s*$') { throw 'This FFmpeg build does not include the SRT protocol.' }
 
-if ($encoderListing -match '(?m)\blibx264\b') {
-    $videoEncoder = 'libx264'
-    $encoderOptions = @('-preset', 'ultrafast', '-tune', 'zerolatency')
-} elseif ($encoderListing -match '(?m)\bh264_mf\b') {
-    $videoEncoder = 'h264_mf'
-    $encoderOptions = @('-scenario', 'live_streaming', '-rate_control', 'ld_vbr')
-} else {
-    throw 'FFmpeg needs libx264 or Media Foundation h264_mf for H.264 encoding.'
+if ($VideoEncoder -eq 'auto') {
+    if ($encoderListing -match '(?m)\blibx264\b') {
+        $VideoEncoder = 'libx264'
+    } elseif ($encoderListing -match '(?m)\bh264_mf\b') {
+        $VideoEncoder = 'h264_mf'
+    } else {
+        throw 'FFmpeg needs libx264 or Media Foundation h264_mf for automatic H.264 encoding.'
+    }
+}
+
+$encoderPattern = '(?m)\b' + [regex]::Escape($VideoEncoder) + '\b'
+if ($encoderListing -notmatch $encoderPattern) {
+    throw "The selected H.264 encoder '$VideoEncoder' is not present in this FFmpeg build."
+}
+
+switch ($VideoEncoder) {
+    'libx264' {
+        $videoEncoder = 'libx264'
+        $encoderOptions = @('-preset', 'ultrafast', '-tune', 'zerolatency')
+    }
+    'h264_amf' {
+        $videoEncoder = 'h264_amf'
+        $encoderOptions = @('-usage', 'ultralowlatency', '-quality', 'speed', '-rc', 'vbr_latency', '-latency', '1', '-async_depth', '1')
+    }
+    'h264_mf' {
+        $videoEncoder = 'h264_mf'
+        $encoderOptions = @('-scenario', 'live_streaming', '-rate_control', 'ld_vbr')
+    }
+    default { throw "Unsupported H.264 encoder selection '$VideoEncoder'." }
 }
 
 if ($Mode -eq 'doctor') {
     $version = (Invoke-FfmpegListing @('-hide_banner', '-version') | Select-Object -First 1)
     Write-Host "FFmpeg: $version"
-    Write-Host "SRT: available; H.264 encoder: $videoEncoder"
+    Write-Host "SRT: available; H.264 encoder: $videoEncoder (requested: $requestedVideoEncoder)"
     Write-Host 'Capture backend: DirectShow (dshow); use -Mode devices to enumerate without starting capture.'
     Write-Host "SRT retries: up to $ReconnectAttempts with 1, 2, 4, 8, and 15 second delays."
     Write-Host 'Recommended topology: PC listener, Android caller (-TransportMode listener).'
@@ -209,7 +233,7 @@ if ($Mode -eq 'synthetic') {
     if ($TraceFrames) { $filterParts += 'showinfo' }
     $filter = $filterParts -join ','
     $arguments += @('-vf', $filter)
-    Write-Host "Fonte sintetica ${Width}x${Height}@${Fps}; webcam nao utilizada; marcador binario de 16 bits ativo."
+    Write-Host "Fonte sintetica ${Width}x${Height}@${Fps}; encoder $videoEncoder; webcam nao utilizada; marcador binario de 16 bits ativo."
     if ($TraceFrames) { Write-Host 'TraceFrames enabled: source-frame events use the PC monotonic Stopwatch clock.' }
 } else {
     $arguments += @('-f', 'dshow', '-video_size', "${Width}x${Height}", '-framerate', "$Fps", '-i', "video=$($device.DeviceReference)")
@@ -226,14 +250,15 @@ if ($Mode -eq 'synthetic') {
         Write-Host 'TraceFrames enabled on the physical camera: a temporary 16-bit marker is overlaid in memory and the returned video is discarded.'
     }
     if ($filterParts.Count) { $arguments += @('-vf', ($filterParts -join ',')) }
-    Write-Host "Captura DirectShow solicitada: $($device.DisplayName) - ${Width}x${Height}@${Fps}; rotacao no PC: ${CameraRotationDegrees} graus. Confirme o modo negociado no log FFmpeg."
+    Write-Host "Captura DirectShow solicitada: $($device.DisplayName) - ${Width}x${Height}@${Fps}; encoder $videoEncoder; rotacao no PC: ${CameraRotationDegrees} graus. Confirme o modo negociado no log FFmpeg."
 }
 
 $arguments += @('-an', '-c:v', $videoEncoder)
 $arguments += $encoderOptions
+$arguments += @('-b:v', '1800k', '-maxrate:v', '1800k', '-bufsize:v', '3600k')
+if ($videoEncoder -ne 'h264_mf') { $arguments += @('-profile:v', 'main') }
 $arguments += @(
-    '-b:v', '1800k', '-maxrate:v', '1800k', '-bufsize:v', '3600k',
-    '-profile:v', 'main', '-g', "$Fps", '-bf', '0', '-pix_fmt', 'yuv420p',
+    '-g', "$Fps", '-bf', '0', '-pix_fmt', 'yuv420p',
     '-flush_packets', '1', '-f', 'mpegts'
 )
 if ($TransportMode -eq 'listener') {

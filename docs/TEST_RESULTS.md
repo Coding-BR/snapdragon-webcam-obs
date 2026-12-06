@@ -490,3 +490,18 @@ Detalhes sanitizados: [evidência de baixa latência e orientação](evidence/s6
 - **Instalação** — `adb install -r -d app/build/outputs/apk/debug/app-debug.apk` retornou `Success`. `dumpsys package` confirmou `versionName=0.10.3`, `versionCode=31`; o pacote substituiu a versão anterior sem limpar dados/cache.
 - **Estado do aparelho** — A tela continua bloqueada (`NotificationShade`, `mDreamingLockscreen=true`). Não iniciei o app nem abri sessão SRT/webcam; portanto a nova métrica de cadência ainda não foi observada em runtime. O telefone agora tem a build 0.10.3 instalada.
 - **Progresso** — Nenhuma caixa foi marcada; total permanece **10/87**.
+
+## Codificadores H.264 do PC em 1080p60 — 2026-12-06
+
+- **Implementação** — `pc_agent.ps1`, `obs_synthetic_roundtrip.ps1` e `measure_physical_camera_roundtrip.ps1` aceitam `-VideoEncoder auto|libx264|h264_amf|h264_mf`. `auto` preserva a escolha anterior: libx264 primeiro, Media Foundation como alternativa. AMF é selecionável em hosts/FFmpeg compatíveis. Corrigido também o argumento `-profile:v main`, que `h264_mf` rejeita.
+- **Ensaio PC local** — EMEET S600L ligada somente ao PC, DirectShow MJPEG 1920×1080@60, FFmpeg 9.1, cerca de 8 s por encoder, H.264 a 1,8 Mbit/s, saída descartada em `null`. x264: 481 quadros/~60 FPS, speed 1,01×, CPU 13,359 s, RSS 242.988 KiB. AMD AMF: 481 quadros/~60 FPS, speed 1,00×, CPU 7,485 s, RSS 125.500 KiB. Media Foundation software: 481 quadros/~60 FPS, speed 1,00×, CPU 18,906 s, RSS 746.612 KiB. Forçar `h264_mf -hw_encoding 1` falhou antes do primeiro quadro.
+- **Decisão/limites** — AMF reduz custo de CPU e memória nesta captura curta, mas a execução não mediu latência, qualidade/cor, rede, SRT, telefone nem OBS. AMF permanece opt-in e `auto` não mudou. Nenhum arquivo de mídia foi salvo. Evidência: [benchmark e método](evidence/s600l_encoder_benchmark_2026-12-06.md).
+- **Progresso** — Nenhuma caixa foi marcada; total permanece **10/87**.
+
+## SRT local PC→PC usando AMF — 2026-12-06
+
+- **Configuração** — Fonte sintética 1280×720@30 por `pc_agent.ps1`, `-VideoEncoder h264_amf`, caller para listener SRT em `127.0.0.1:39719`, latência 30 ms. Receptor FFmpeg decodificou H.264 e descartou a saída em `null`, sem `+nobuffer`. Duração configurada: 10 s.
+- **Resultado** — O agente codificou 299 quadros MPEG-TS/H.264 (~30 FPS; ~1,8 Mbit/s); o receptor reportou 298 quadros H.264 1280×720 e ambos terminaram com exit code 0. Ao fechar o caller, o receptor registrou `I/O error` na leitura final de SRT e concluiu normalmente; o evento ocorreu depois do fluxo, não durante a janela de envio.
+- **Limites** — O ensaio é local PC→PC e sintético; não inclui câmera, Wi‑Fi, telefone, compositor Android ou OBS. A variante do receptor com `+nobuffer` usada numa primeira tentativa ignorou o começo do TS e decodificou somente 118 quadros; ela foi descartada para esta validação. Nenhum arquivo de mídia foi salvo.
+- **Evidência** — [método e resultados dos encoders](evidence/s600l_encoder_benchmark_2026-12-06.md).
+- **Progresso** — Nenhuma caixa foi marcada; total permanece **10/87**.
