@@ -428,3 +428,10 @@ Detalhes sanitizados: [evidência de baixa latência e orientação](evidence/s6
 - **Variação temporal** — `rtt_variation_ewma_ms` é a média móvel exponencial da diferença absoluta entre amostras consecutivas de RTT SRT (intervalo nominal de 1 s). Como o RTT SRT já é suavizado, esse valor é somente um indicador de variação do RTT, não jitter de pacotes, latência unidirecional ou latência ponta a ponta.
 - **Build/instalação** — `:app:assembleDebug` passou. `adb install -r -d` instalou a versão `0.9.8` (`versionCode=26`) no NX809J/API 36; SHA-256 do APK `ACB0FFD6CC77BCA9AF4C676833B63FC131F04B6FDAB53FA78A38ABC346F3DBC1`.
 - **Validação pendente** — O pacote e a versão foram confirmados pelo ADB, mas o telefone estava bloqueado no momento da verificação. Nenhuma conexão sintética foi iniciada nesta etapa; ainda falta confirmar que ambas as direções produzem amostras no log e na interface. Nenhuma caixa do plano mudou; total **10/87**.
+
+## Variação interquadros nos medidores do PC — 2026-12-06
+
+- **Implementação** — `measure_synthetic_roundtrip_latency.ps1` e `measure_physical_camera_roundtrip.ps1` agora acrescentam ao CSV a variação absoluta da idade entre quadros consecutivos e sua EWMA de fator 1/16. A saída mostra p50/p95 da variação e EWMA final. A idade continua calculada no mesmo relógio monotônico do PC para origem e retorno.
+- **Interpretação** — Mede variação de atraso quadro a quadro do pipeline completo; no ensaio físico, começa após DirectShow. Não é jitter de pacotes nem atribuição exclusiva à rede. Combine com RTT/perdas/retransmissões SRT de cada direção para localizar o gargalo.
+- **Verificação local** — Os três arquivos PowerShell passaram pelo parser. A sequência determinística de idades 100, 104, 99 e 98 ms produziu variações 4, 5 e 1 ms e EWMA final 3,87 ms. Nenhuma sessão no telefone foi iniciada; ainda falta obter p50/p95 reais numa execução sintética e numa física.
+- **Progresso** — Nenhuma caixa marcada; total **10/87**.

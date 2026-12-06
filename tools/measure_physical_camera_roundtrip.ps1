@@ -26,6 +26,7 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'frame_latency_metrics.ps1')
 
 $packageName = 'com.codingbr.snapdragonweblab'
 $activityName = "$packageName/.MainActivity"
@@ -348,6 +349,7 @@ try {
         $latencyRecords.Add([pscustomobject]@{ FrameId = $sample.FrameId; ReturnQpc = $sample.ReturnQpc; AgeMs = $ageMs })
         [void]$seenFrames.Add([string]$sample.FrameId)
     }
+    Add-FrameDelayVariation -Records $latencyRecords.ToArray()
     $playerBuffers = [System.Collections.Generic.List[double]]::new()
     $loadControlBuffers = [System.Collections.Generic.List[double]]::new()
     foreach ($match in [regex]::Matches($phoneLog, 'player_buffered_duration_ms=(\d+) load_control_buffered_ms=(\d+)')) {
@@ -364,18 +366,34 @@ try {
     Write-Host ("Receiver decoded frames (marker crop only): {0} over {1:F2} media seconds (~{2:F2} FPS)" -f $decodedFrames.Count, $mediaSpanSeconds, $receivedFps)
     if ($latencySamplesMs.Count) {
         Write-Host ("Post-DirectShow source-to-return age (includes both SRT legs and Android processing; excludes webcam exposure/capture): n={0}; min={1:F1} ms; p50={2:F1} ms; p95={3:F1} ms; max={4:F1} ms" -f $latencySamplesMs.Count, (($latencySamplesMs | Measure-Object -Minimum).Minimum), (Get-Percentile $latencySamplesMs.ToArray() 0.50), (Get-Percentile $latencySamplesMs.ToArray() 0.95), (($latencySamplesMs | Measure-Object -Maximum).Maximum))
+        $variationSamplesMs = [double[]]@($latencyRecords | Where-Object { $null -ne $_.FrameDelayVariationMs } | ForEach-Object { [double]$_.FrameDelayVariationMs })
+        if ($variationSamplesMs.Count) {
+            $finalVariationEwmaMs = [double]$latencyRecords[$latencyRecords.Count - 1].FrameDelayVariationEwmaMs
+            Write-Host ("Frame-to-frame delay variation (absolute change in source-to-return age; full pipeline, not network-only jitter): n={0}; p50={1:F2} ms; p95={2:F2} ms; final EWMA={3:F2} ms" -f $variationSamplesMs.Count, (Get-Percentile $variationSamplesMs 0.50), (Get-Percentile $variationSamplesMs 0.95), $finalVariationEwmaMs)
+        }
         $firstReturnQpc = $latencyRecords[0].ReturnQpc
         $latencyRecords | ForEach-Object {
             $_ | Add-Member -NotePropertyName ElapsedSeconds -NotePropertyValue ([Math]::Round(($_.ReturnQpc - $firstReturnQpc) / [System.Diagnostics.Stopwatch]::Frequency, 2))
         }
         $latencyCsvPath = Join-Path $testDirectory 'latency_samples.csv'
-        $latencyRecords | ForEach-Object {
-            [pscustomobject]@{
-                FrameId = $_.FrameId
-                ElapsedSeconds = ([double]$_.ElapsedSeconds).ToString('F2', [System.Globalization.CultureInfo]::InvariantCulture)
-                AgeMs = ([double]$_.AgeMs).ToString('F2', [System.Globalization.CultureInfo]::InvariantCulture)
+        $csvRecords = foreach ($record in $latencyRecords) {
+            $variationText = ''
+            $variationEwmaText = ''
+            if ($null -ne $record.FrameDelayVariationMs) {
+                $variationText = ([double]$record.FrameDelayVariationMs).ToString('F2', [System.Globalization.CultureInfo]::InvariantCulture)
             }
-        } | Export-Csv -NoTypeInformation -Delimiter ';' -Encoding UTF8 $latencyCsvPath
+            if ($null -ne $record.FrameDelayVariationEwmaMs) {
+                $variationEwmaText = ([double]$record.FrameDelayVariationEwmaMs).ToString('F2', [System.Globalization.CultureInfo]::InvariantCulture)
+            }
+            [pscustomobject]@{
+                FrameId = $record.FrameId
+                ElapsedSeconds = ([double]$record.ElapsedSeconds).ToString('F2', [System.Globalization.CultureInfo]::InvariantCulture)
+                AgeMs = ([double]$record.AgeMs).ToString('F2', [System.Globalization.CultureInfo]::InvariantCulture)
+                FrameDelayVariationMs = $variationText
+                FrameDelayVariationEwmaMs = $variationEwmaText
+            }
+        }
+        $csvRecords | Export-Csv -NoTypeInformation -Delimiter ';' -Encoding UTF8 $latencyCsvPath
         Write-Host "Physical latency samples: $latencyCsvPath"
         foreach ($window in ($latencyRecords | Group-Object { [int][Math]::Floor($_.ElapsedSeconds / 4) })) {
             $windowValues = [double[]]@($window.Group | ForEach-Object { $_.AgeMs })
