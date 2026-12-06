@@ -43,7 +43,7 @@ O vetor de 1.434 valores equivale a 478 triplas de coordenadas produzidas pelo m
 
 ## Runtime candidato e atualização
 
-A documentação oficial lista LiteRT Interpreter 1.4.2 como API standalone mais recente; para Android moderno, recomenda `CompiledModel`, mas este projeto usa Interpreter 1.4.2 nesta prova isolada porque mantém uma rota offline standalone e permite comparar CPU com o GPU delegate sem Play Services. As coordenadas `litert`, `litert-gpu` e `litert-gpu-api`, classes e configuração foram adicionadas apenas ao source set debug. A licença e o escopo estão em `THIRD_PARTY_NOTICES.md`. LiteRT 2.x `CompiledModel` segue como candidato de migração separado; não se afirma compatibilidade de operadores, GPU real ou NPU antes de execução no NX809J ([guia oficial Android](https://developers.google.com/edge/litert/android), [guia standalone GPU Interpreter](https://developers.google.com/edge/litert/android/gpu)).
+A documentação oficial lista LiteRT Interpreter 1.4.2 como API standalone; para Android moderno, recomenda `CompiledModel`, mas este projeto usa Interpreter 1.4.2 nesta prova isolada porque mantém uma rota offline standalone e permite tentar o GPU delegate sem Play Services. As coordenadas `litert`, `litert-gpu` e `litert-gpu-api`, classes e configuração foram adicionadas apenas ao source set debug. A licença e o escopo estão em `THIRD_PARTY_NOTICES.md`. No NX809J, os três modelos executaram com tensores zero no CPU; `CompatibilityList` recusou o GPU delegate. Isso não atesta operador com dados de imagem, NPU nem comportamento em tempo real. LiteRT 2.x `CompiledModel` segue como candidato separado ([guia oficial Android](https://developers.google.com/edge/litert/android), [guia standalone GPU Interpreter](https://developers.google.com/edge/litert/android/gpu)).
 
 ## Limites técnicos
 
@@ -51,18 +51,18 @@ O cartão Face Mesh descreve o caso frontal de selfie; posição, escala, rotaç
 
 O app atual recebe quadros em `SurfaceTexture` e mantém o caminho de vídeo em GPU/EGL. Alimentar um intérprete TFLite normalmente exige um tensor de entrada; copiar cada quadro completo para CPU pode aumentar latência e custo. O protótipo deve primeiro medir a forma de obter um recorte reduzido com timestamp, avaliar delegate disponível no aparelho e quantificar a cópia. Não inferir uso de GPU/NPU apenas pelo modelo do SoC.
 
-## Próximos gates antes de aprovar
+## Gates restantes antes de aprovar
 
 1. Confirmar o significado dos tensores, decodificação de anchors/ROI, normalização e pós-processamento contra o grafo oficial. A trilha 2D não depende do metadata geométrico; incluí-lo apenas para efeitos 3D depois de estabelecer sua licença/proveniência.
-2. Executar a sonda debug no NX809J; verificar delegate efetivamente executado, operadores, ABI/licença dos artefatos nativos, comportamento offline e custo térmico/RAM. Se necessário, comparar depois com LiteRT 2.x `CompiledModel`.
+2. Sonda debug executada no NX809J: CPU e assinaturas passaram para os três modelos, cinco chamadas por modelo; GPU foi reportada incompatível. Ainda faltam aquecimento/estabilidade longa, pico térmico/RAM e comparação com LiteRT 2.x `CompiledModel`, se necessária.
 3. Reproduzir preprocessing, anchors, decodificação/NMS, recorte ROI e pós-processamento oficial; validar detecção → landmarks com imagens de validação licenciadas. Os pesos já estão na variante debug, mas não no caminho de vídeo nem no APK release.
 4. Integrar processamento assíncrono com prazo máximo e associação ao PTS; manter fail-closed para saída protegida.
 5. Medir no NX809J e só então escolher CPU/GPU. A meta de streaming continua sendo avaliada em separado, pois o tempo de inferência não é a latência total.
 
-## Resultado
+## Resultado da auditoria inicial
 
-Auditoria documental, hashes, versionamento, inspeção de tensores e inclusão de um runtime de diagnóstico debug concluídos. O build passou; a sonda não foi executada no NX809J, nenhum rosto foi processado e nenhuma tarefa foi marcada. Ainda faltam confirmar semântica e pré/pós-processamento, executar CPU/GPU no telefone e integrar o pipeline à textura EGL com prazos e fail-closed. A licença do metadata 3D também precisa ser resolvida. `FACE-01` permanece aberto, total **10/87**.
+Auditoria documental, hashes, versionamento, inspeção de tensores e inclusão de um runtime de diagnóstico debug concluídos. Naquele estado inicial, a sonda ainda não tinha sido executada; a atualização abaixo registra a medição posterior. Nenhum rosto foi processado e nenhuma tarefa foi marcada. Ainda faltam confirmar pré/pós-processamento, integrar o pipeline à textura EGL com prazos e fail-closed. A licença do metadata 3D também precisa ser resolvida. `FACE-01` permanece aberto, total **10/87**.
 
 ## Atualização: runtime de depuração — 2026-12-06
 
-O follow-up [offline_face_models_runtime_probe_2026-12-06.md](offline_face_models_runtime_probe_2026-12-06.md) adiciona LiteRT Interpreter 1.4.2 standalone, GPU delegate e modelos apenas à build debug 0.10.8. A build local passou; a sonda não foi executada no telefone. Assim, a afirmação histórica acima de que os pesos ainda não estavam no APK deixa de valer para o APK **debug**; continua valendo para o APK **release**. A inferência facial real segue sem pré/pós-processamento e sem validação no NX809J, portanto `FACE-01` e todas as tarefas faciais continuam abertas.
+O follow-up [offline_face_models_runtime_probe_2026-12-06.md](offline_face_models_runtime_probe_2026-12-06.md) adiciona LiteRT Interpreter 1.4.2 standalone, GPU delegate e modelos apenas à build debug 0.10.8. O APK foi instalado no NX809J e a sonda sintética executou no CPU: p95 2,78 ms no detector, 3,26 ms em landmarks e 0,14 ms em blendshapes; o delegate GPU foi incompatível. A afirmação histórica de que os pesos ainda não estavam no APK deixa de valer para o APK **debug**; continua valendo para o APK **release**. A inferência facial real segue sem pré/pós-processamento e sem integração ao vídeo; `FACE-01` e todas as tarefas faciais continuam abertas.
