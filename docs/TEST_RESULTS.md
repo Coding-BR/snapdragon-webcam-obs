@@ -383,6 +383,13 @@ Detalhes sanitizados: [evidência de baixa latência e orientação](evidence/s6
 - **Build restaurado** — `:app:assembleDebug` passou e `adb install -r -d` reinstalou 0.9.7 no NX809J/API 36. Versão confirmada: `versionName=0.9.7`, `versionCode=25`; SHA-256 `AB781980B80C385A7D0FF72467633A51333C4CF0499563907AE9D6C925EF759E`.
 - **Progresso** — Nenhuma caixa foi marcada; total **10/87**. A latência medida ainda excede a meta MVP p95 ≤250 ms. Evidência e limites: [comparação sintética](evidence/synthetic_latency_profile_comparison_2026-12-06.md).
 
+## Ajuste de buffer e diagnóstico do live edge — 2026-12-06
+
+- **Teto de 100 ms** — APK experimental 0.9.8 (`versionCode=26`, SHA-256 `C9D85929D5BA71FB851A648D9D67DE0D9C1BDB2FFCAC0967D313B21ADE415874`) manteve buffers de início/retomada 50/100 ms e reduziu apenas o teto de 120 para 100 ms. A execução retornou 531 IDs únicos sem erro de player. p50/p95 completos: **314,1/358,8 ms**; recorte estável (407 amostras): **314,4/329,7 ms**. `totalBufferedDuration` p50/p95 136/339 ms; LoadControl 95/97 ms. Não houve ganho contra o 0.9.7 (300,7/330,1 ms estáveis), e o p50 piorou.
+- **Diagnóstico Media3** — A sessão informa `isCurrentMediaItemLive=true`, `isCurrentMediaItemDynamic=false` e `currentLiveOffset=TIME_UNSET`. O `ProgressiveMediaSource` publica `isDynamic=false`; streams progressivos não expõem uma live window para o controle automático de live edge do Media3. Isso limita a correção de atraso existente, que reage ao buffer sem medir o live edge. A causa explica uma limitação do desenho, mas não foi isolada como fonte única dos ~300 ms. Referências primárias: [guia Media3](https://developer.android.com/media/media3/exoplayer/live-streaming), [fonte de ProgressiveMediaSource](https://github.com/androidx/media/blob/release/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/source/ProgressiveMediaSource.java).
+- **Decisão** — Descartar os dois ajustes 0.9.8 de buffer: teto 60 ms causou instabilidade/erro; teto 100 ms não melhorou a latência. NX809J e fonte restaurados a 0.9.7 com teto 120 ms. Próxima investigação: `SPIKE-02`, comparar WebRTC ou uma ingestão com live edge/eliminação controlada de quadros antigos, sem alterar o SRT de referência de 30 ms.
+- **Progresso** — Nenhuma caixa foi marcada; total **10/87**; meta p95 ≤250 ms segue aberta. Evidência: [experimentos e diagnóstico](evidence/synthetic_latency_profile_comparison_2026-12-06.md).
+
 ## Round-trip físico da S600L no Android 0.9.6 e OBS — 2026-12-06
 
 - **Configuração** — EMEET S600L por USB somente no PC, MJPEG 1280×720@30, rotação 180° aplicada no agente Windows, NX809J/API 36 com APK 0.9.6 e SRT a 30 ms por perna. O telefone recebeu e processou o vídeo e devolveu H.264 ao PC.
