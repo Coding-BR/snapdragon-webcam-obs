@@ -653,3 +653,8 @@ Detalhes sanitizados: [evidência de baixa latência e orientação](evidence/s6
 - **Método** — Ensaios sintéticos sequenciais 1080p30/8 Mb/s/SRT 30 ms por perna, 30 s cada. 0.10.12 usou 80 ms; 0.10.13 restaurou 120 ms.
 - **Resultado** — 80 ms: idade p50/p95 **541,9/817,2 ms**, buffer total **219/629 ms**, fila de entrada p95 **339 ms**, 53 pares `BUFFERING→READY`. 120 ms: **334,3/449,9 ms**, buffer **142/222 ms**, fila **68 ms**, 14 pares. Nenhuma perda SRT.
 - **Decisão** — Rejeitado 80 ms e mantido 120 ms. A rede variou entre ensaios, então o resultado não isola toda a causa; buffers/fila/latência co-variaram. Sem webcam ou mídia gravada; checklist **10/87**. [Detalhes e ressalvas](evidence/loadcontrol_buffer_80ms_ab_0.10.12_0.10.13_2026-12-06.md).
+
+## Enumeração atual da webcam física — Windows — 2026-12-06
+
+- **Resultado** — `pc_agent.ps1 -Mode devices` e FFmpeg/DirectShow listaram somente `EMEET STUDIO Virtual Camera` e `OBS Virtual Camera`; Plug and Play mostrou apenas o endpoint EMEET virtual e não o VID `328F` / PID `00EF` da S600L física.
+- **Limite** — Nenhuma captura foi aberta e nenhuma mídia foi criada. O round-trip físico histórico permanece válido; não foi repetido porque o dispositivo físico não aparece na enumeração atual. Nenhuma tarefa marcada; total **10/87**. [Verificações e próximo passo](evidence/s600l_not_enumerated_2026-12-06.md).
