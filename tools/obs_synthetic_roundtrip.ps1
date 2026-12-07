@@ -29,6 +29,7 @@ param(
     [string]$SyntheticScreenshotPath,
     [ValidateRange(0, 7)]
     [int]$SyntheticScreenshotIndex = 0,
+    [switch]$TraceObsProtocol,
     [switch]$ObsOnly,
     [string]$ObsPath = 'C:\Program Files\obs-studio\bin\64bit\obs64.exe'
 )
@@ -49,6 +50,7 @@ $sceneCollectionPath = $null
 $sceneCollectionFile = $null
 $agentScript = Join-Path $PSScriptRoot 'pc_agent.ps1'
 $cameraTest = -not [string]::IsNullOrWhiteSpace($CameraDeviceId)
+$script:traceObsProtocol = $TraceObsProtocol
 if ($cameraTest -and -not [string]::IsNullOrWhiteSpace($SyntheticScreenshotPath)) {
     throw 'SyntheticScreenshotPath is only allowed for synthetic source frames.'
 }
@@ -135,7 +137,14 @@ function Receive-ObsMessage([int]$TimeoutSeconds = 30, [string]$Context = 'messa
             }
             $stream.Write($buffer, 0, $result.Count)
         } while (-not $result.EndOfMessage)
-        return [System.Text.Encoding]::UTF8.GetString($stream.ToArray()) | ConvertFrom-Json
+        $message = [System.Text.Encoding]::UTF8.GetString($stream.ToArray()) | ConvertFrom-Json
+        if ($script:traceObsProtocol) {
+            $requestType = if ($message.d -and $message.d.PSObject.Properties.Match('requestType').Count -gt 0) { [string]$message.d.requestType } else { '' }
+            $requestId = if ($message.d -and $message.d.PSObject.Properties.Match('requestId').Count -gt 0) { [string]$message.d.requestId } else { '' }
+            $status = if ($message.d -and $message.d.PSObject.Properties.Match('requestStatus').Count -gt 0) { [string]$message.d.requestStatus.code } else { '' }
+            Write-Host "OBS WebSocket recv op=$($message.op) request=$requestType id=$requestId status=$status"
+        }
+        return $message
     } catch {
         if ($_.Exception.InnerException -is [System.OperationCanceledException]) {
             throw "Timed out waiting for OBS WebSocket $Context after $TimeoutSeconds seconds."
@@ -177,10 +186,21 @@ function Connect-ObsWebSocket([int]$Port, [string]$Password) {
 
 function Invoke-ObsRequest([string]$RequestType, [hashtable]$RequestData = @{}) {
     $requestId = [guid]::NewGuid().ToString('N')
+    if ($script:traceObsProtocol) { Write-Host "OBS WebSocket send request=$RequestType id=$requestId" }
     Send-ObsMessage @{ op = 6; d = @{ requestType = $RequestType; requestId = $requestId; requestData = $RequestData } }
     while ($true) {
         $message = Receive-ObsMessage -Context "response to $RequestType"
         if ($message.op -ne 7 -or $message.d.requestId -ne $requestId) { continue }
+        if ($script:traceObsProtocol -and $RequestType -in @('GetVersion','GetCanvasList','GetSceneList','CreateScene')) {
+            $responseData = $message.d.responseData
+            $responseSummary = switch ($RequestType) {
+                'GetVersion' { "obsVersion=$($responseData.obsVersion); websocketVersion=$($responseData.obsWebSocketVersion); rpcVersion=$($responseData.rpcVersion)" }
+                'GetCanvasList' { "canvasCount=$(@($responseData.canvases).Count)" }
+                'GetSceneList' { "sceneCount=$(@($responseData.scenes).Count); currentScenePresent=$([bool]($responseData.currentProgramSceneUuid -or $responseData.currentProgramSceneName))" }
+                'CreateScene' { 'created=true' }
+            }
+            Write-Host "OBS WebSocket response summary $RequestType $responseSummary"
+        }
         if (-not $message.d.requestStatus.result) {
             $code = $message.d.requestStatus.code
             $comment = $message.d.requestStatus.comment
@@ -292,7 +312,9 @@ $agent = $null
 $activityStarted = $false
 $testSceneName = $null
 $testInputName = $null
+$testCanvasUuid = $null
 $originalProgramScene = $null
+$originalProgramSceneUuid = $null
 $sceneCreated = $false
 $inputCreated = $false
 $success = $false
@@ -383,18 +405,48 @@ try {
     foreach ($required in @('CreateScene','CreateInput','GetSourceScreenshot','RemoveInput','RemoveScene','SetCurrentProgramScene','GetCurrentProgramScene','GetSceneCollectionList')) {
         if ($available.Count -gt 0 -and $required -notin $available) { throw "This OBS build does not expose the required request '$required'." }
     }
-    $originalProgramScene = (Invoke-ObsRequest 'GetCurrentProgramScene').currentProgramSceneName
+    $currentProgram = Invoke-ObsRequest 'GetCurrentProgramScene'
+    $originalProgramScene = if ($currentProgram.sceneName) { [string]$currentProgram.sceneName } else { [string]$currentProgram.currentProgramSceneName }
+    $originalProgramSceneUuid = if ($currentProgram.sceneUuid) { [string]$currentProgram.sceneUuid } else { [string]$currentProgram.currentProgramSceneUuid }
     $collection = Invoke-ObsRequest 'GetSceneCollectionList'
     $savedCollection = [System.IO.File]::ReadAllText($sceneCollectionPath) | ConvertFrom-Json
     if ([string]$collection.currentSceneCollectionName -ne [string]$savedCollection.name) {
         throw 'The currently loaded OBS scene collection differs from the backed-up collection; refusing to continue.'
     }
 
+    if ('GetCanvasList' -in $available) {
+        $canvasResponse = Invoke-ObsRequest 'GetCanvasList'
+        $canvases = @($canvasResponse.canvases)
+        if ($canvases.Count -eq 0) { throw 'OBS returned no canvases; refusing to create a temporary scene.' }
+        $currentCanvasMatches = @()
+        foreach ($canvas in $canvases) {
+            $canvasId = [string]$canvas.canvasUuid
+            if ([string]::IsNullOrWhiteSpace($canvasId)) { throw 'OBS returned a canvas without canvasUuid.' }
+            $canvasScenes = Invoke-ObsRequest 'GetSceneList' @{ canvasUuid = $canvasId }
+            $canvasCurrentUuid = if ($canvasScenes.PSObject.Properties.Match('currentProgramSceneUuid').Count -gt 0) { [string]$canvasScenes.currentProgramSceneUuid } else { '' }
+            $canvasCurrentName = if ($canvasScenes.PSObject.Properties.Match('currentProgramSceneName').Count -gt 0) { [string]$canvasScenes.currentProgramSceneName } else { '' }
+            if (($originalProgramSceneUuid -and $canvasCurrentUuid -eq $originalProgramSceneUuid) -or
+                (-not $originalProgramSceneUuid -and $originalProgramScene -and $canvasCurrentName -eq $originalProgramScene)) {
+                $currentCanvasMatches += $canvas
+            }
+        }
+        if ($currentCanvasMatches.Count -eq 1) {
+            $testCanvasUuid = [string]$currentCanvasMatches[0].canvasUuid
+        } elseif ($canvases.Count -eq 1) {
+            $testCanvasUuid = [string]$canvases[0].canvasUuid
+        } else {
+            throw 'Could not identify the OBS canvas containing the current program scene.'
+        }
+        Write-Host "OBS test canvas selected explicitly: $testCanvasUuid"
+    }
+
     $suffix = [guid]::NewGuid().ToString('N').Substring(0, 8)
     $sourceLabel = if ($cameraTest) { 'camera' } else { 'synthetic' }
     $testSceneName = "Codex $sourceLabel $suffix"
     $testInputName = "Codex SRT $sourceLabel $suffix"
-    [void](Invoke-ObsRequest 'CreateScene' @{ sceneName = $testSceneName })
+    $createSceneData = @{ sceneName = $testSceneName }
+    if ($testCanvasUuid) { $createSceneData.canvasUuid = $testCanvasUuid }
+    [void](Invoke-ObsRequest 'CreateScene' $createSceneData)
     $sceneCreated = $true
 
     $defaults = Invoke-ObsRequest 'GetInputDefaultSettings' @{ inputKind = 'ffmpeg_source' }
@@ -409,13 +461,15 @@ try {
     $inputSettings['input_format'] = 'mpegts'
     $inputSettings['is_local_file'] = $false
     $inputSettings['buffering_mb'] = 0
-    [void](Invoke-ObsRequest 'CreateInput' @{
+    $createInputData = @{
         sceneName = $testSceneName
         inputName = $testInputName
         inputKind = 'ffmpeg_source'
         inputSettings = $inputSettings
         sceneItemEnabled = $true
-    })
+    }
+    if ($testCanvasUuid) { $createInputData.canvasUuid = $testCanvasUuid }
+    [void](Invoke-ObsRequest 'CreateInput' $createInputData)
     $inputCreated = $true
     [void](Invoke-ObsRequest 'SetCurrentProgramScene' @{ sceneName = $testSceneName })
 
@@ -626,7 +680,9 @@ try {
                 try { [void](Invoke-ObsRequest 'RemoveInput' @{ inputName = $testInputName }) } catch { }
             }
             if ($sceneCreated) {
-                try { [void](Invoke-ObsRequest 'RemoveScene' @{ sceneName = $testSceneName }) } catch { }
+                $removeSceneData = @{ sceneName = $testSceneName }
+                if ($testCanvasUuid) { $removeSceneData.canvasUuid = $testCanvasUuid }
+                try { [void](Invoke-ObsRequest 'RemoveScene' $removeSceneData) } catch { }
             }
             try { [void]$script:obsSocket.CloseAsync([System.Net.WebSockets.WebSocketCloseStatus]::NormalClosure, 'Synthetic test cleanup', [System.Threading.CancellationToken]::None).GetAwaiter().GetResult() } catch { }
         }

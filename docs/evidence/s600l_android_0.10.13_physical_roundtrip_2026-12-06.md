@@ -31,7 +31,7 @@ O primeiro quadro retornou 7,4 s depois do início do app. O p95 de idade não a
 
 ## Limite desta execução
 
-Este ensaio confirma o caminho físico S600L → Android → receptor no PC para o app 0.10.13, mas não passou pelo OBS. A tentativa separada de criar uma cena temporária no OBS 33.0.3 expirou no pedido WebSocket `CreateScene`, após autenticação; o harness abortou antes de iniciar a webcam. Nenhum resultado de captura foi obtido nessa tentativa. A integração atual com OBS precisa ser repetida depois de corrigir esse RPC.
+Este ensaio mediu a idade do quadro com receptor FFmpeg e, por isso, não passou pelo OBS. A primeira tentativa separada de integração OBS expirou no pedido WebSocket `CreateScene`; depois o harness foi corrigido para descobrir o canvas ativo e fornecer seu `canvasUuid`. A integração física S600L → Android → OBS passou em ensaio posterior de 18 s; ela confirma quadros novos no OBS, mas não mede latência ponta a ponta. Consulte [a evidência integrada](s600l_android_0.10.13_obs_roundtrip_2026-12-06.md). O p95 acima de 250 ms desta medição FFmpeg continua sendo um bloqueio aberto.
 
 ## Artefatos locais
 
