@@ -658,3 +658,9 @@ Detalhes sanitizados: [evidência de baixa latência e orientação](evidence/s6
 
 - **Resultado** — `pc_agent.ps1 -Mode devices` e FFmpeg/DirectShow listaram somente `EMEET STUDIO Virtual Camera` e `OBS Virtual Camera`; Plug and Play mostrou apenas o endpoint EMEET virtual e não o VID `328F` / PID `00EF` da S600L física.
 - **Limite** — Nenhuma captura foi aberta e nenhuma mídia foi criada. O round-trip físico histórico permanece válido; não foi repetido porque o dispositivo físico não aparece na enumeração atual. Nenhuma tarefa marcada; total **10/87**. [Verificações e próximo passo](evidence/s600l_not_enumerated_2026-12-06.md).
+
+## Round-trip físico S600L — Android 0.10.13 — 2026-12-06
+
+- **Método** — S600L USB somente no PC, 1280×720/30, rotação 0°, SRT 30 ms por perna; o PC usou receptor FFmpeg. Marcadores de latência foram analisados em memória; não houve gravação de vídeo/áudio.
+- **Resultado** — 951 quadros H.264 retornaram em 31,15 s (~30,5 FPS), com 950 IDs pareados. Entrada Android 720p, encoder e saída ativos; 0 perdas, retransmissões ou descartes nas amostras SRT. Idade pós-DirectShow p50/p95 **356,0/788,6 ms**; janela estável 8–24 s **351,7/500,5 ms**. O alvo p95 ≤250 ms não passou.
+- **Limite e próximo passo** — Esta execução não passou pelo OBS. A tentativa separada expirou no RPC `CreateScene` do obs-websocket após autenticação e abortou antes de abrir a câmera. Corrigir o harness/RPC e repetir a integração OBS. Nenhuma caixa marcada; total **10/87**. [Métricas e limites](evidence/s600l_android_0.10.13_physical_roundtrip_2026-12-06.md).
