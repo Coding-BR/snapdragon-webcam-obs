@@ -26,10 +26,13 @@ param(
     [int]$CameraRotationDegrees = 0,
     [ValidateRange(20, 5000)]
     [int]$LatencyMilliseconds = 30,
+    [string]$ObsFfmpegOptions,
+    [switch]$ObsHardwareDecode,
     [string]$SyntheticScreenshotPath,
     [ValidateRange(0, 7)]
     [int]$SyntheticScreenshotIndex = 0,
     [switch]$TraceObsProtocol,
+    [switch]$MeasureFrameAge,
     [switch]$ObsOnly,
     [string]$ObsPath = 'C:\Program Files\obs-studio\bin\64bit\obs64.exe'
 )
@@ -58,6 +61,9 @@ $sourceWidth = if ($cameraTest) { $CameraWidth } else { 1280 }
 $sourceHeight = if ($cameraTest) { $CameraHeight } else { 720 }
 $sourceFps = if ($cameraTest) { $CameraFps } else { 30 }
 $sourceResolution = "${sourceWidth}x${sourceHeight}"
+$screenshotWidth = if ($MeasureFrameAge) { 640 } else { $sourceWidth }
+$screenshotHeight = if ($MeasureFrameAge) { 360 } else { $sourceHeight }
+$screenshotResolution = "${screenshotWidth}x${screenshotHeight}"
 $testDirectory = Join-Path $env:TEMP ("snapdragon-obs-roundtrip-" + [guid]::NewGuid().ToString('N'))
 $obsStdout = Join-Path $testDirectory 'obs.stdout.log'
 $obsStderr = Join-Path $testDirectory 'obs.stderr.log'
@@ -184,6 +190,28 @@ function Connect-ObsWebSocket([int]$Port, [string]$Password) {
     Write-Host 'OBS WebSocket Identify accepted.'
 }
 
+function Resolve-ObsRecoveryPrompt([int]$ObsProcessId) {
+    try { Add-Type -AssemblyName UIAutomationClient -ErrorAction Stop } catch { return $false }
+    $root = [System.Windows.Automation.AutomationElement]::RootElement
+    $windows = $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($window in $windows) {
+        if ($window.Current.ProcessId -ne $ObsProcessId -or
+            $window.Current.ClassName -ne 'QMessageBox' -or
+            $window.Current.Name -ne 'Falha detectada no OBS Studio') { continue }
+        $controls = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        foreach ($control in $controls) {
+            if ($control.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and
+                $control.Current.Name -eq 'Executar no modo normal') {
+                $control.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                Write-Host 'OBS recovery prompt detected; selected the previously authorized normal-mode option.'
+                return $true
+            }
+        }
+        throw 'OBS recovery prompt appeared, but its normal-mode button was not found; refusing to select another mode.'
+    }
+    return $false
+}
+
 function Invoke-ObsRequest([string]$RequestType, [hashtable]$RequestData = @{}) {
     $requestId = [guid]::NewGuid().ToString('N')
     if ($script:traceObsProtocol) { Write-Host "OBS WebSocket send request=$RequestType id=$requestId" }
@@ -222,6 +250,43 @@ function Get-PngDimensions([byte[]]$Bytes) {
     return @($width, $height)
 }
 
+function Get-PngMarkerFrameId([byte[]]$Bytes) {
+    $stream = [System.IO.MemoryStream]::new($Bytes)
+    $bitmap = $null
+    try {
+        $bitmap = [System.Drawing.Bitmap]::new($stream)
+        if ($bitmap.Width -lt 148 -or $bitmap.Height -lt 64) {
+            throw 'OBS screenshot is too small to contain the 16-bit frame marker.'
+        }
+        $scaleX = $bitmap.Width / 1280.0
+        $scaleY = $bitmap.Height / 720.0
+        $frameId = 0
+        for ($bit = 0; $bit -lt 16; $bit++) {
+            $centerX = [int][Math]::Round((39 + (16 * $bit)) * $scaleX)
+            $centerY = [int][Math]::Round(112 * $scaleY)
+            $whitePixels = 0
+            for ($dy = -1; $dy -le 1; $dy++) {
+                for ($dx = -1; $dx -le 1; $dx++) {
+                    $pixel = $bitmap.GetPixel($centerX + $dx, $centerY + $dy)
+                    if ($pixel.R -ge 128 -and $pixel.G -ge 128 -and $pixel.B -ge 128) { $whitePixels++ }
+                }
+            }
+            if ($whitePixels -ge 5) { $frameId = $frameId -bor (1 -shl $bit) }
+        }
+        return [int]$frameId
+    } finally {
+        if ($bitmap) { $bitmap.Dispose() }
+        $stream.Dispose()
+    }
+}
+
+function Get-Percentile([double[]]$Values, [double]$Percentile) {
+    if (-not $Values.Count) { return $null }
+    $sorted = @($Values | Sort-Object)
+    $index = [int][Math]::Floor(($sorted.Count - 1) * $Percentile)
+    return [double]$sorted[$index]
+}
+
 function Get-IniValue([string]$Path, [string]$Section, [string]$Key) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
     $activeSection = ''
@@ -242,6 +307,11 @@ if (-not (Test-PrivateIPv4 $PcAddress)) { throw 'PcAddress must be the PC RFC191
 if ($InputPort -eq $OutputPort) { throw 'InputPort and OutputPort must be different.' }
 if ($InterruptAfterSeconds -gt 0 -and $ObsOnly) { throw 'Interruption testing requires the full Android round-trip; remove -ObsOnly.' }
 if ($cameraTest -and $ObsOnly) { throw 'Camera testing requires the full Android round-trip; remove -ObsOnly.' }
+if ($MeasureFrameAge -and -not $cameraTest) { throw '-MeasureFrameAge requires a physical camera selected with -CameraDeviceId.' }
+if ($MeasureFrameAge -and $DurationSeconds -lt 45) { throw '-MeasureFrameAge requires at least 45 seconds to collect enough distinct marker samples.' }
+if ($MeasureFrameAge -and ($CameraWidth -lt 300 -or $CameraHeight -lt 128)) { throw '-MeasureFrameAge requires a camera mode of at least 300x128 for the marker overlay.' }
+if ($MeasureFrameAge -and $InterruptAfterSeconds -gt 0) { throw 'Run marker age measurement without an injected interruption so frame IDs remain unambiguous.' }
+if ($MeasureFrameAge) { Add-Type -AssemblyName System.Drawing -ErrorAction Stop }
 if ($InterruptAfterSeconds -gt 0 -and ($InterruptAfterSeconds + $InterruptDurationSeconds + 5 -ge $DurationSeconds)) {
     throw 'DurationSeconds must leave at least 5 seconds after the synthetic source interruption.'
 }
@@ -370,7 +440,9 @@ try {
         -RedirectStandardOutput $obsStdout -RedirectStandardError $obsStderr -PassThru
 
     $serverReady = $false
+    $recoveryPromptHandled = $false
     for ($attempt = 0; $attempt -lt 60; $attempt++) {
+        if (-not $recoveryPromptHandled) { $recoveryPromptHandled = Resolve-ObsRecoveryPrompt -ObsProcessId $obsProcess.Id }
         $probe = [System.Net.Sockets.TcpClient]::new()
         try {
             $probe.Connect('127.0.0.1', $obsPort)
@@ -461,6 +533,10 @@ try {
     $inputSettings['input_format'] = 'mpegts'
     $inputSettings['is_local_file'] = $false
     $inputSettings['buffering_mb'] = 0
+    if (-not [string]::IsNullOrWhiteSpace($ObsFfmpegOptions)) {
+        $inputSettings['ffmpeg_options'] = $ObsFfmpegOptions
+    }
+    if ($ObsHardwareDecode) { $inputSettings['hw_decode'] = $true }
     $createInputData = @{
         sceneName = $testSceneName
         inputName = $testInputName
@@ -482,6 +558,7 @@ try {
             '-LatencyMilliseconds', "$LatencyMilliseconds",
             '-RunDurationSeconds', "$DurationSeconds"
         )
+        if ($MeasureFrameAge) { $agentArguments += '-TraceFrames' }
     } else {
         if ($cameraTest) {
             $agentArguments = @(
@@ -522,6 +599,8 @@ try {
         $inputUrl = "srt://${PcAddress}:${InputPort}?mode=caller&latency=${latencyMicroseconds}&payload_size=1316&transtype=live&messageapi=1"
         $outputUrl = "srt://${PcAddress}:${OutputPort}?mode=caller&latency=${latencyMicroseconds}&payload_size=1316&transtype=live&messageapi=1"
         Write-Host "Low-latency test profile: SRT ${LatencyMilliseconds} ms per leg; OBS Media Source buffering 0 MB."
+        if (-not [string]::IsNullOrWhiteSpace($ObsFfmpegOptions)) { Write-Host "Temporary OBS FFmpeg options: $ObsFfmpegOptions" }
+        if ($ObsHardwareDecode) { Write-Host 'Temporary OBS hardware decoding: enabled.' }
         $remoteCommand = "am start -n $activityName -a $debugAction --es $inputExtra '$inputUrl' --es $outputExtra '$outputUrl'"
         $activityStarted = $true
         [void](Invoke-Adb @('shell', $remoteCommand))
@@ -539,10 +618,18 @@ try {
         }
     }
 
-    $sampleCount = [Math]::Max(4, [Math]::Min(8, [int][Math]::Floor($DurationSeconds / 3)))
-    $sampleIntervalSeconds = [Math]::Max(1, [int][Math]::Floor($DurationSeconds / $sampleCount))
+    if ($MeasureFrameAge) {
+        $sampleIntervalSeconds = 0.30
+        $sampleCount = [Math]::Max(100, [int][Math]::Floor(($DurationSeconds - 8) / $sampleIntervalSeconds))
+        Write-Host "OBS marker-age sampling: target $sampleCount samples, $sampleIntervalSeconds s interval; marker images remain in memory."
+    } else {
+        $sampleCount = [Math]::Max(4, [Math]::Min(8, [int][Math]::Floor($DurationSeconds / 3)))
+        $sampleIntervalSeconds = [Math]::Max(1, [int][Math]::Floor($DurationSeconds / $sampleCount))
+    }
     $sampleClock = [System.Diagnostics.Stopwatch]::StartNew()
     $sampleCaptureTimes = [System.Collections.Generic.List[string]]::new()
+    $frameMarkerSamples = [System.Collections.Generic.List[object]]::new()
+    $seenFrameMarkerIds = [System.Collections.Generic.HashSet[int]]::new()
     $interruptionTriggered = $false
     $interruptionResumed = $false
     $resumeSampleStartIndex = 0
@@ -567,13 +654,16 @@ try {
             $resumeSampleStartIndex = $sampleHashes.Count
             Write-Host "PC $sourceLabel source restarted; collecting post-recovery OBS frames."
         }
-        Start-Sleep -Seconds $sampleIntervalSeconds
+        if ($MeasureFrameAge) { Start-Sleep -Milliseconds ([int]($sampleIntervalSeconds * 1000)) }
+        else { Start-Sleep -Seconds $sampleIntervalSeconds }
+        $screenshotRequestStartQpc = [System.Diagnostics.Stopwatch]::GetTimestamp()
         $screenshot = Invoke-ObsRequest 'GetSourceScreenshot' @{
             sourceName = $testInputName
             imageFormat = 'png'
-            imageWidth = $sourceWidth
-            imageHeight = $sourceHeight
+            imageWidth = $screenshotWidth
+            imageHeight = $screenshotHeight
         }
+        $screenshotResponseQpc = [System.Diagnostics.Stopwatch]::GetTimestamp()
         $sampleCaptureTimes.Add([DateTimeOffset]::UtcNow.ToString('O'))
         $imageData = [string]$screenshot.imageData
         $base64 = if ($imageData.Contains(',')) { $imageData.Substring($imageData.IndexOf(',') + 1) } else { $imageData }
@@ -585,6 +675,16 @@ try {
         }
         $dimensions = Get-PngDimensions $imageBytes
         [void]$sampleDimensions.Add("$($dimensions[0])x$($dimensions[1])")
+        if ($MeasureFrameAge) {
+            $frameId = Get-PngMarkerFrameId $imageBytes
+            if ($seenFrameMarkerIds.Add($frameId)) {
+                $frameMarkerSamples.Add([pscustomobject]@{
+                    FrameId = $frameId
+                    RequestStartQpc = $screenshotRequestStartQpc
+                    ResponseQpc = $screenshotResponseQpc
+                })
+            }
+        }
         $sha = [System.Security.Cryptography.SHA256]::Create()
         try { [void]$sampleHashes.Add(([BitConverter]::ToString($sha.ComputeHash($imageBytes))).Replace('-', '')) } finally { $sha.Dispose() }
     }
@@ -595,14 +695,20 @@ try {
     if (-not $ObsOnly) {
         $phoneDiagnostics = Invoke-Adb @('shell', 'run-as', $packageName, 'cat', $phoneDiagnosticsDevicePath)
         [System.IO.File]::WriteAllText($phoneDiagnosticsPath, $phoneDiagnostics, [System.Text.UTF8Encoding]::new($false))
-        $phoneInputSeen = $phoneDiagnostics -match "input_video_size=$([regex]::Escape($sourceResolution))"
+        $phoneInputSizeEventSeen = $phoneDiagnostics -match "input_video_size=$([regex]::Escape($sourceResolution))"
+        $phoneDecodedFramesSeen = $phoneDiagnostics -match "player_video_frame_metadata .*width=$sourceWidth height=$sourceHeight"
+        $phoneInputSrtStatsSeen = $phoneDiagnostics -match 'srt_input_stats '
+        $phoneInputSeen = $phoneInputSizeEventSeen -or ($phoneDecodedFramesSeen -and $phoneInputSrtStatsSeen)
         $phoneEncoderSeen = $phoneDiagnostics -match 'encoder_surface_frame_submitted count=[1-9]\d*'
         $phonePreviewSeen = $phoneDiagnostics -match 'preview_surface_frame_submitted count=[1-9]\d*'
-        $phoneOutputOpenSeen = $phoneDiagnostics -match 'output_open value=true'
-        $phoneOutputStreamingSeen = $phoneDiagnostics -match 'output_streaming value=true'
+        $phoneOutputOpenEventSeen = $phoneDiagnostics -match 'output_open value=true'
+        $phoneOutputStreamingEventSeen = $phoneDiagnostics -match 'output_streaming value=true'
+        $phoneOutputSrtStatsSeen = $phoneDiagnostics -match 'srt_output_stats '
+        $phoneOutputOpenSeen = $phoneOutputOpenEventSeen -or $phoneOutputSrtStatsSeen
+        $phoneOutputStreamingSeen = $phoneOutputStreamingEventSeen -or $phoneOutputSrtStatsSeen
     }
     $uniqueHashes = @($sampleHashes | Select-Object -Unique).Count
-    $allTargetDimensions = @($sampleDimensions | Where-Object { $_ -eq $sourceResolution }).Count -eq $sampleDimensions.Count
+    $allTargetDimensions = @($sampleDimensions | Where-Object { $_ -eq $screenshotResolution }).Count -eq $sampleDimensions.Count
     $recoveryHashes = @($sampleHashes | Select-Object -Skip $resumeSampleStartIndex)
     $uniqueRecoveryHashes = @($recoveryHashes | Select-Object -Unique).Count
 
@@ -639,7 +745,67 @@ try {
         }
         Write-Host "Temporary phone diagnostics: $phoneDiagnosticsPath"
     }
+    if ($MeasureFrameAge -and $agent -and -not $agent.HasExited) {
+        Stop-ProcessTree -RootProcessId $agent.Id
+        if (-not $agent.WaitForExit(5000)) { throw 'The camera trace agent did not stop cleanly after marker sampling.' }
+    }
     $agentLog = if (Test-Path -LiteralPath $agentStdout) { Get-Content -LiteralPath $agentStdout -Raw } else { '' }
+    $frameAgeRecords = [System.Collections.Generic.List[object]]::new()
+    $frameAgeLowerMs = [System.Collections.Generic.List[double]]::new()
+    $frameAgeUpperMs = [System.Collections.Generic.List[double]]::new()
+    $screenshotRpcMs = [System.Collections.Generic.List[double]]::new()
+    $traceObservationLagMs = [System.Collections.Generic.List[double]]::new()
+    if ($MeasureFrameAge) {
+        $sourceEvents = [System.Collections.Generic.Dictionary[int, long]]::new()
+        $observedEvents = [System.Collections.Generic.Dictionary[int, long]]::new()
+        foreach ($match in [regex]::Matches($agentLog, 'source_frame_qpc=(\d+)\s+trace_observed_qpc=(\d+)\s+frame_id=(\d+)')) {
+            $frameId = [int]$match.Groups[3].Value
+            $sourceEvents[$frameId] = [long]$match.Groups[1].Value
+            $observedEvents[$frameId] = [long]$match.Groups[2].Value
+        }
+        foreach ($sample in $frameMarkerSamples) {
+            if (-not $sourceEvents.ContainsKey([int]$sample.FrameId) -or -not $observedEvents.ContainsKey([int]$sample.FrameId)) { continue }
+            $sourceQpc = [long]$sourceEvents[[int]$sample.FrameId]
+            if ($sourceQpc -gt [long]$sample.ResponseQpc) { continue }
+            $observedQpc = [long]$observedEvents[[int]$sample.FrameId]
+            $lowerMs = [Math]::Max(0.0, ([long]$sample.RequestStartQpc - $sourceQpc) * 1000.0 / [System.Diagnostics.Stopwatch]::Frequency)
+            $upperMs = ([long]$sample.ResponseQpc - $sourceQpc) * 1000.0 / [System.Diagnostics.Stopwatch]::Frequency
+            $rpcMs = ([long]$sample.ResponseQpc - [long]$sample.RequestStartQpc) * 1000.0 / [System.Diagnostics.Stopwatch]::Frequency
+            $traceLagMs = ($observedQpc - $sourceQpc) * 1000.0 / [System.Diagnostics.Stopwatch]::Frequency
+            $frameAgeLowerMs.Add($lowerMs)
+            $frameAgeUpperMs.Add($upperMs)
+            $screenshotRpcMs.Add($rpcMs)
+            $traceObservationLagMs.Add($traceLagMs)
+            $frameAgeRecords.Add([pscustomobject]@{
+                FrameId = [int]$sample.FrameId
+                SourceQpc = $sourceQpc
+                RequestStartQpc = [long]$sample.RequestStartQpc
+                ResponseQpc = [long]$sample.ResponseQpc
+                LowerBoundMs = $lowerMs
+                UpperBoundMs = $upperMs
+                ScreenshotRpcMs = $rpcMs
+                TraceObservationLagMs = $traceLagMs
+            })
+        }
+        if ($frameAgeRecords.Count -lt 100) {
+            throw "OBS marker-age measurement matched only $($frameAgeRecords.Count) distinct frames; at least 100 are required."
+        }
+        $frameAgeCsvPath = Join-Path $testDirectory 'obs_frame_age_samples.csv'
+        $frameAgeRecords | ForEach-Object {
+            [pscustomobject]@{
+                FrameId = $_.FrameId
+                LowerBoundMs = ([double]$_.LowerBoundMs).ToString('F2', [System.Globalization.CultureInfo]::InvariantCulture)
+                UpperBoundMs = ([double]$_.UpperBoundMs).ToString('F2', [System.Globalization.CultureInfo]::InvariantCulture)
+                ScreenshotRpcMs = ([double]$_.ScreenshotRpcMs).ToString('F2', [System.Globalization.CultureInfo]::InvariantCulture)
+                TraceObservationLagMs = ([double]$_.TraceObservationLagMs).ToString('F2', [System.Globalization.CultureInfo]::InvariantCulture)
+            }
+        } | Export-Csv -NoTypeInformation -Delimiter ';' -Encoding UTF8 $frameAgeCsvPath
+        Write-Host "OBS marker IDs sampled/matched: $($frameMarkerSamples.Count)/$($frameAgeRecords.Count) distinct frames"
+        Write-Host ("PTS-based frame age at OBS screenshot: request-start p50/p95={0:F1}/{1:F1} ms; response-receipt p50/p95={2:F1}/{3:F1} ms" -f (Get-Percentile $frameAgeLowerMs.ToArray() 0.50), (Get-Percentile $frameAgeLowerMs.ToArray() 0.95), (Get-Percentile $frameAgeUpperMs.ToArray() 0.50), (Get-Percentile $frameAgeUpperMs.ToArray() 0.95))
+        Write-Host ("OBS screenshot WebSocket round-trip p50/p95: {0:F1}/{1:F1} ms" -f (Get-Percentile $screenshotRpcMs.ToArray() 0.50), (Get-Percentile $screenshotRpcMs.ToArray() 0.95))
+        Write-Host ("FFmpeg trace-observation lag p50/p95: {0:F1}/{1:F1} ms" -f (Get-Percentile $traceObservationLagMs.ToArray() 0.50), (Get-Percentile $traceObservationLagMs.ToArray() 0.95))
+        Write-Host "OBS frame-age diagnostic CSV: $frameAgeCsvPath"
+    }
     if (-not $cameraTest) {
         $sourceStartMatch = [regex]::Match($agentLog, 'ffmpeg_attempt_start_utc=([^\r\n]+)')
         if ($sourceStartMatch.Success) { Write-Host "Synthetic PC FFmpeg start UTC: $($sourceStartMatch.Groups[1].Value)" }
@@ -650,7 +816,11 @@ try {
     $cameraCaptureSeen = $cameraTest -and $agentLog -match "Video:.*$([regex]::Escape($sourceResolution)).*$CameraFps fps"
     if ($cameraTest) {
         Write-Host "Physical camera source negotiated $sourceResolution at $CameraFps FPS: $cameraCaptureSeen"
-        Write-Host 'Webcam frames were sampled from the OBS source in memory for dimensions and hashes only; no image or recording was saved.'
+        if ($MeasureFrameAge) {
+            Write-Host 'A temporary 16-bit marker was added to physical frames in memory; OBS screenshots were decoded for marker IDs only and no image or recording was saved.'
+        } else {
+            Write-Host 'Webcam frames were sampled from the OBS source in memory for dimensions and hashes only; no image or recording was saved.'
+        }
     } else {
         Write-Host 'No OBS recording or audio capture was started; only synthetic source frames were sampled.'
     }

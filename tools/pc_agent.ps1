@@ -346,12 +346,27 @@ try {
 
         Write-Host "Tentativa SRT $($retryIndex + 1)/$($ReconnectAttempts + 1)."
         $attemptClock = [System.Diagnostics.Stopwatch]::StartNew()
+        $traceInputStartSeconds = $null
         Write-Host "ffmpeg_attempt_start_utc=$([DateTimeOffset]::UtcNow.ToString('O'))"
         & $FfmpegPath @attemptArguments 2>&1 | ForEach-Object {
             $line = $_.ToString()
-            if ($TraceFrames -and $line -match 'Parsed_showinfo_\d+ @ .*?\bn:\s*(\d+)\s+pts:') {
-                $frameId = [int]$Matches[1]
-                $line = "source_frame_qpc=$([System.Diagnostics.Stopwatch]::GetTimestamp()) frame_id=$frameId $line"
+            if ($TraceFrames -and $Mode -eq 'camera' -and $line -match 'Video:.*?\bstart\s+(?<start>-?\d+(?:\.\d+)?)') {
+                $traceInputStartSeconds = [double]::Parse($Matches.start, [System.Globalization.CultureInfo]::InvariantCulture)
+            }
+            if ($TraceFrames -and $line -match 'Parsed_showinfo_\d+ @ .*?\bn:\s*(?<frame>\d+)\s+pts:.*?\bpts_time:(?<pts>-?\d+(?:\.\d+)?)') {
+                $frameId = [int]$Matches.frame
+                $framePtsSeconds = [double]::Parse($Matches.pts, [System.Globalization.CultureInfo]::InvariantCulture)
+                $observedQpc = [System.Diagnostics.Stopwatch]::GetTimestamp()
+                if ($Mode -eq 'camera' -and $null -ne $traceInputStartSeconds) {
+                    $sourceQpc = [long][Math]::Round(($traceInputStartSeconds + $framePtsSeconds) * [double][System.Diagnostics.Stopwatch]::Frequency)
+                } elseif ($Mode -eq 'synthetic') {
+                    $sourceQpc = $observedQpc
+                } else {
+                    $sourceQpc = 0
+                }
+                if ($sourceQpc -gt 0) {
+                    $line = "source_frame_qpc=$sourceQpc trace_observed_qpc=$observedQpc frame_id=$frameId $line"
+                }
             }
             if ($Mode -eq 'camera' -and $device.Id) {
                 $line = $line.Replace($device.DeviceReference, $device.Id)
