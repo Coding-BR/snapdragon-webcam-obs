@@ -140,6 +140,7 @@ class MainActivity : Activity() {
     private var updatingImageControls = false
     private var player: ExoPlayer? = null
     private var playerFrameMetadataCounter = 0L
+    @Volatile private var playerSpeedForDiagnostics = 1.0f
     private var playerBufferedDurationMs = 0L
     private val lowLatencyLoadControl = LowLatencyStreamingLoadControl()
     private lateinit var frameBridge: EglFrameBridge
@@ -289,7 +290,7 @@ class MainActivity : Activity() {
                                     "presentation_time_us=$presentationTimeUs release_time_ns=$releaseTimeNs " +
                                     "callback_elapsed_realtime_ns=$callbackElapsedRealtimeNs " +
                                     "callback_nano_time_ns=$callbackNanoTimeNs " +
-                                    "speed=${exoPlayer.playbackParameters.speed} " +
+                                    "speed=$playerSpeedForDiagnostics " +
                                     "width=${format.width} height=${format.height}"
                             )
                         }
@@ -926,6 +927,7 @@ class MainActivity : Activity() {
         }
         val activePlayer = player ?: return
         activePlayer.setPlaybackParameters(PlaybackParameters(1.0f))
+        playerSpeedForDiagnostics = 1.0f
         runtimeDiagnosticsSampler.start()
         status.text = when {
             isRetry -> "Reconectando ao fluxo do PC…"
@@ -1079,6 +1081,7 @@ class MainActivity : Activity() {
             activePlayer.setPlaybackParameters(PlaybackParameters(targetSpeed))
             recordDebugSrtEvent("live_catchup_speed value=$targetSpeed buffered_ms=$bufferedMs")
         }
+        playerSpeedForDiagnostics = targetSpeed
     }
 
     private fun formatFrameTiming(snapshot: FrameTimingSnapshot): String = listOf(
