@@ -744,6 +744,10 @@ paths:
             ReleaseToReturnMs = if ($null -ne $releaseToReturnMs) { [Math]::Round($releaseToReturnMs, 3) } else { '' }
             EndToEndMs = [Math]::Round(($returnQpc - $sourceQpc) * 1000.0 / [System.Diagnostics.Stopwatch]::Frequency, 3)
             PlayerSpeed = if ($fields.ContainsKey('speed')) { $fields['speed'] } else { '' }
+            PlayerBufferedDurationMs = if ($fields.ContainsKey('player_buffered_duration_ms')) { [long]$fields['player_buffered_duration_ms'] } else { '' }
+            PlayerBufferSampleAgeMs = if ($fields.ContainsKey('player_buffer_sample_age_ms')) { [long]$fields['player_buffer_sample_age_ms'] } else { '' }
+            LoadControlBufferedMs = if ($fields.ContainsKey('load_control_buffered_ms')) { [long]$fields['load_control_buffered_ms'] } else { '' }
+            LoadControlContinue = if ($fields.ContainsKey('load_control_continue')) { $fields['load_control_continue'] } else { '' }
         })
     }
     if ($playerFrameStageRecords.Count) {
@@ -755,8 +759,25 @@ paths:
             $playerFrameStageRecords.Count, $playerMetadataMatches.Count,
             (Get-Percentile $sourceToCallback 0.50), (Get-Percentile $sourceToCallback 0.95),
             (Get-Percentile $callbackToReturn 0.50), (Get-Percentile $callbackToReturn 0.95), $playerFrameStageCsv)
+        $freshBufferRows = @($playerFrameStageRecords | Where-Object {
+            -not [string]::IsNullOrWhiteSpace([string]$_.PlayerBufferedDurationMs) -and
+            -not [string]::IsNullOrWhiteSpace([string]$_.PlayerBufferSampleAgeMs) -and
+            -not [string]::IsNullOrWhiteSpace([string]$_.LoadControlBufferedMs) -and
+            $_.PlayerBufferSampleAgeMs -ge 0 -and $_.PlayerBufferSampleAgeMs -le 1500
+        })
+        if ($freshBufferRows.Count) {
+            $bufferMs = [double[]]@($freshBufferRows | ForEach-Object { [double]$_.PlayerBufferedDurationMs })
+            $bufferAgeMs = [double[]]@($freshBufferRows | ForEach-Object { [double]$_.PlayerBufferSampleAgeMs })
+            $loadBufferMs = [double[]]@($freshBufferRows | ForEach-Object { [double]$_.LoadControlBufferedMs })
+            Write-Host ("Fresh player-buffer snapshots at callbacks: n={0}; total buffer p50/p95={1:F1}/{2:F1} ms; LoadControl p50/p95={3:F1}/{4:F1} ms; snapshot age p50/p95={5:F0}/{6:F0} ms" -f `
+                $freshBufferRows.Count, (Get-Percentile $bufferMs 0.50), (Get-Percentile $bufferMs 0.95),
+                (Get-Percentile $loadBufferMs 0.50), (Get-Percentile $loadBufferMs 0.95),
+                (Get-Percentile $bufferAgeMs 0.50), (Get-Percentile $bufferAgeMs 0.95))
+        } else {
+            Write-Warning 'No fresh player-buffer snapshots could be paired with the metadata callbacks.'
+        }
     } else {
-        Write-Warning "No player render callbacks matched both source PTS and returned marker IDs. Player callbacks=$($playerMetadataMatches.Count); source PTS=$($sourceFramesByPtsUs.Count); returned marker IDs=$($returnFramesById.Count). Stage attribution is inconclusive."
+        Write-Warning "No player metadata callbacks matched both source PTS and returned marker IDs. Player callbacks=$($playerMetadataMatches.Count); source PTS=$($sourceFramesByPtsUs.Count); returned marker IDs=$($returnFramesById.Count). Stage attribution is inconclusive."
     }
 
     $playerBuffers = [System.Collections.Generic.List[int]]::new()

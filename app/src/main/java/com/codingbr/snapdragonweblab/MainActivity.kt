@@ -141,7 +141,8 @@ class MainActivity : Activity() {
     private var player: ExoPlayer? = null
     private var playerFrameMetadataCounter = 0L
     @Volatile private var playerSpeedForDiagnostics = 1.0f
-    private var playerBufferedDurationMs = 0L
+    @Volatile private var playerBufferedDurationMs = 0L
+    @Volatile private var playerBufferSampleElapsedRealtimeMs = 0L
     private val lowLatencyLoadControl = LowLatencyStreamingLoadControl()
     private lateinit var frameBridge: EglFrameBridge
     private var outputStreamer: VideoOnlySingleStreamer? = null
@@ -191,6 +192,7 @@ class MainActivity : Activity() {
                         playerBufferedDurationMs = activePlayer.totalBufferedDuration
                         adjustLiveCatchUpSpeed(activePlayer)
                         playerBufferedDurationMs = activePlayer.totalBufferedDuration
+                        playerBufferSampleElapsedRealtimeMs = SystemClock.elapsedRealtime()
                         recordDebugSrtEvent(
                             "player_buffered_duration_ms=$playerBufferedDurationMs " +
                                 "player_speed=${activePlayer.playbackParameters.speed} " +
@@ -283,14 +285,25 @@ class MainActivity : Activity() {
                     if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
                         playerFrameMetadataCounter += 1L
                         if (playerFrameMetadataCounter % PLAYER_FRAME_METADATA_SAMPLE_INTERVAL == 0L) {
+                            val bufferedDurationMs = playerBufferedDurationMs
+                            val bufferSampleElapsedRealtimeMs = playerBufferSampleElapsedRealtimeMs
                             val callbackElapsedRealtimeNs = SystemClock.elapsedRealtimeNanos()
                             val callbackNanoTimeNs = System.nanoTime()
+                            val bufferSampleAgeMs = if (bufferSampleElapsedRealtimeMs > 0L) {
+                                callbackElapsedRealtimeNs / 1_000_000L - bufferSampleElapsedRealtimeMs
+                            } else {
+                                -1L
+                            }
                             recordDebugSrtEvent(
                                 "player_video_frame_metadata sample_index=$playerFrameMetadataCounter " +
                                     "presentation_time_us=$presentationTimeUs release_time_ns=$releaseTimeNs " +
                                     "callback_elapsed_realtime_ns=$callbackElapsedRealtimeNs " +
                                     "callback_nano_time_ns=$callbackNanoTimeNs " +
                                     "speed=$playerSpeedForDiagnostics " +
+                                    "player_buffered_duration_ms=$bufferedDurationMs " +
+                                    "player_buffer_sample_age_ms=$bufferSampleAgeMs " +
+                                    "load_control_buffered_ms=${lowLatencyLoadControl.lastObservedBufferUs / 1_000} " +
+                                    "load_control_continue=${lowLatencyLoadControl.lastLoadingDecision} " +
                                     "width=${format.width} height=${format.height}"
                             )
                         }
@@ -928,6 +941,8 @@ class MainActivity : Activity() {
         val activePlayer = player ?: return
         activePlayer.setPlaybackParameters(PlaybackParameters(1.0f))
         playerSpeedForDiagnostics = 1.0f
+        playerBufferedDurationMs = 0L
+        playerBufferSampleElapsedRealtimeMs = 0L
         runtimeDiagnosticsSampler.start()
         status.text = when {
             isRetry -> "Reconectando ao fluxo do PC…"

@@ -10,8 +10,8 @@ android {
         applicationId = "com.codingbr.snapdragonweblab"
         minSdk = 28
         targetSdk = 35
-        versionCode = 38
-        versionName = "0.10.10"
+        versionCode = 39
+        versionName = "0.10.11"
         ndk {
             abiFilters += "arm64-v8a"
         }
