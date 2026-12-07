@@ -758,10 +758,10 @@ try {
     if ($MeasureFrameAge) {
         $sourceEvents = [System.Collections.Generic.Dictionary[int, long]]::new()
         $observedEvents = [System.Collections.Generic.Dictionary[int, long]]::new()
-        foreach ($match in [regex]::Matches($agentLog, 'source_frame_qpc=(\d+)\s+trace_observed_qpc=(\d+)\s+frame_id=(\d+)')) {
-            $frameId = [int]$match.Groups[3].Value
+        foreach ($match in [regex]::Matches($agentLog, 'source_frame_qpc=(\d+)\s+frame_id=(\d+)\s+trace_observed_qpc=(\d+)')) {
+            $frameId = [int]$match.Groups[2].Value
             $sourceEvents[$frameId] = [long]$match.Groups[1].Value
-            $observedEvents[$frameId] = [long]$match.Groups[2].Value
+            $observedEvents[$frameId] = [long]$match.Groups[3].Value
         }
         foreach ($sample in $frameMarkerSamples) {
             if (-not $sourceEvents.ContainsKey([int]$sample.FrameId) -or -not $observedEvents.ContainsKey([int]$sample.FrameId)) { continue }

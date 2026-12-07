@@ -365,7 +365,7 @@ try {
                     $sourceQpc = 0
                 }
                 if ($sourceQpc -gt 0) {
-                    $line = "source_frame_qpc=$sourceQpc trace_observed_qpc=$observedQpc frame_id=$frameId $line"
+                    $line = "source_frame_qpc=$sourceQpc frame_id=$frameId trace_observed_qpc=$observedQpc $line"
                 }
             }
             if ($Mode -eq 'camera' -and $device.Id) {
